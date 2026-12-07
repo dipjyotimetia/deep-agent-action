@@ -82,8 +82,24 @@ describe("parseContext", () => {
             pull_requests: [
               {
                 number: 44,
-                head: { ref: "fix-ci", repo: { full_name: "acme/widgets" } },
-                base: { repo: { full_name: "acme/widgets" } },
+                head: {
+                  ref: "fix-ci",
+                  sha: "abc",
+                  repo: {
+                    id: 1,
+                    url: "https://api.github.com/repos/acme/widgets",
+                    name: "widgets",
+                  },
+                },
+                base: {
+                  ref: "main",
+                  sha: "def",
+                  repo: {
+                    id: 1,
+                    url: "https://api.github.com/repos/acme/widgets",
+                    name: "widgets",
+                  },
+                },
               },
             ],
             head_repository: { full_name: "acme/widgets" },
@@ -97,6 +113,35 @@ describe("parseContext", () => {
     expect(ctx.isPR).toBe(true);
     expect(ctx.entityNumber).toBe(44);
     expect(ctx.prHeadRef).toBe("fix-ci");
+    expect(ctx.prHeadRepoFullName).toBe("acme/widgets");
+    expect(ctx.prBaseRepoFullName).toBe("acme/widgets");
+  });
+
+  test("workflow_run fork detection reads the run's head repository, not the PR RepoRef", () => {
+    const repoRef = { id: 2, url: "https://api.github.com/repos/mallory/widgets", name: "widgets" };
+    const ctx = parseContext(
+      makeRaw({
+        eventName: "workflow_run",
+        payload: {
+          action: "completed",
+          workflow_run: {
+            conclusion: "failure",
+            head_branch: "evil",
+            pull_requests: [
+              {
+                number: 45,
+                head: { ref: "evil", sha: "a", repo: repoRef },
+                base: { ref: "main", sha: "b", repo: repoRef },
+              },
+            ],
+            head_repository: { full_name: "mallory/widgets" },
+            repository: { full_name: "acme/widgets" },
+          },
+        },
+      }),
+    );
+    expect(ctx.prHeadRepoFullName).toBe("mallory/widgets");
+    expect(ctx.prBaseRepoFullName).toBe("acme/widgets");
   });
 
   test("captures the assignee just added on an assigned issues event", () => {

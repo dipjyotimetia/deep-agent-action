@@ -1,6 +1,7 @@
 import type { Octokit } from "./client.js";
 import type { GitHubContext, RunStatus, StopReason, TokenUsage } from "../types.js";
-import type { StreamActivity, TodoItem } from "../agent/stream.js";
+import type { Todo } from "langchain";
+import type { StreamActivity } from "../agent/stream.js";
 import { extractMemoryBlock, renderMemoryBlock, type MemoryTurn } from "./memory.js";
 import { truncateBody, GITHUB_COMMENT_MAX_CHARS } from "./text.js";
 
@@ -11,7 +12,7 @@ export const MARKER = "<!-- deep-agent:tracking -->";
 const STATUS_MARKER_RE = /<!-- deep-agent:status:([a-z]+) -->/;
 const STATUS_VALUES = ["working", "success", "skipped", "refused", "failed"] as const;
 
-function checkbox(status: string): string {
+function checkbox(status: Todo["status"]): string {
   if (status === "completed") return "- [x]";
   if (status === "in_progress") return "- [ ] ⏳";
   return "- [ ]";
@@ -26,7 +27,7 @@ export const STOP_LABELS: Record<StopReason, string> = {
 
 export interface TrackingState {
   status: RunStatus | "working";
-  todos?: TodoItem[];
+  todos?: Todo[];
   instruction?: string;
   prUrl?: string;
   branch?: string;

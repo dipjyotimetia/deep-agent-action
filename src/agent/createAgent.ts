@@ -70,6 +70,9 @@ export type BuildAgentOptions = BuildAgentCommonOptions &
       }
   );
 
+export type ImplementAgentOptions = Extract<BuildAgentOptions, { mode: "implement" }>;
+export type ReviewAgentOptions = Extract<BuildAgentOptions, { mode: "review" }>;
+
 export interface ResolveAgentPolicyOptions {
   rootDir: string;
   filesystemPermissions?: FilesystemPermission[];
@@ -164,7 +167,10 @@ function artifactRoutes(artifactDir: string | undefined): Record<string, Filesys
  * backend, so no shell exists to reach, and returns its findings as a structured
  * response instead of writing anything.
  */
-export function buildAgent(opts: BuildAgentOptions) {
+export function buildAgent(opts: ImplementAgentOptions): ImplementAgent;
+export function buildAgent(opts: ReviewAgentOptions): ReviewAgent;
+export function buildAgent(opts: BuildAgentOptions): ImplementAgent | ReviewAgent;
+export function buildAgent(opts: BuildAgentOptions): ImplementAgent | ReviewAgent {
   if (opts.harnessProfile) registerProfile(opts.model, opts.modelSpec, opts.harnessProfile);
 
   const policy = resolveAgentPolicy({
@@ -173,39 +179,56 @@ export function buildAgent(opts: BuildAgentOptions) {
     trustRepoGuidance: opts.trustRepoGuidance,
   });
   const routes = artifactRoutes(opts.artifactDir);
+  return opts.mode === "review"
+    ? buildReviewAgent(opts, policy, routes)
+    : buildImplementAgent(opts, policy, routes);
+}
 
-  if (opts.mode === "review") {
-    // Sandbox the built-in filesystem tools to the workspace via `virtualMode`:
-    // absolute paths resolve under rootDir and nothing reaches outside it.
-    const backend = new CompositeBackend(
-      new FilesystemBackend({ rootDir: opts.rootDir, virtualMode: true }),
-      routes,
-    );
-    const permissions = buildReviewFilesystemPermissions(opts.filesystemPermissions);
-    return createDeepAgent({
-      model: opts.model,
-      backend,
-      systemPrompt: opts.systemPrompt,
-      permissions,
-      responseFormat: toolStrategy(ReviewResponseSchema),
-      // No todo middleware here. With it, the stack has two `afterModel` hooks, and
-      // langchain's `toolStrategy` retry after an invalid response then throws
-      // InvalidUpdateError on `jumpTo` (langchain 1.6.0; related to langchainjs#10175).
-      // A review needs no plan, and the contract tests cover this retry.
-      middleware: [
-        // Replaces the default filesystem middleware by name, for the general-
-        // purpose subagent too, removing every mutating tool.
-        createFilesystemMiddleware({
-          backend,
-          permissions,
-          tools: ["ls", "read_file", "glob", "grep"],
-        }),
-      ],
-      memory: policy.memory,
-      skills: policy.skills,
-    });
-  }
+/** The implement-mode graph: its state carries the `todos` that `@agent resume` seeds. */
+export type ImplementAgent = ReturnType<typeof buildImplementAgent>;
+/** The review-mode graph: read-only tools and a structured review response. */
+export type ReviewAgent = ReturnType<typeof buildReviewAgent>;
 
+type AgentPolicy = ReturnType<typeof resolveAgentPolicy>;
+type ArtifactRoutes = ReturnType<typeof artifactRoutes>;
+
+function buildReviewAgent(opts: ReviewAgentOptions, policy: AgentPolicy, routes: ArtifactRoutes) {
+  // Sandbox the built-in filesystem tools to the workspace via `virtualMode`:
+  // absolute paths resolve under rootDir and nothing reaches outside it.
+  const backend = new CompositeBackend(
+    new FilesystemBackend({ rootDir: opts.rootDir, virtualMode: true }),
+    routes,
+  );
+  const permissions = buildReviewFilesystemPermissions(opts.filesystemPermissions);
+  return createDeepAgent({
+    model: opts.model,
+    backend,
+    systemPrompt: opts.systemPrompt,
+    permissions,
+    responseFormat: toolStrategy(ReviewResponseSchema),
+    // No todo middleware here. With it, the stack has two `afterModel` hooks, and
+    // langchain's `toolStrategy` retry after an invalid response then throws
+    // InvalidUpdateError on `jumpTo` (langchain 1.6.0; related to langchainjs#10175).
+    // A review needs no plan, and the contract tests cover this retry.
+    middleware: [
+      // Replaces the default filesystem middleware by name, for the general-
+      // purpose subagent too, removing every mutating tool.
+      createFilesystemMiddleware({
+        backend,
+        permissions,
+        tools: ["ls", "read_file", "glob", "grep"],
+      }),
+    ],
+    memory: policy.memory,
+    skills: policy.skills,
+  });
+}
+
+function buildImplementAgent(
+  opts: ImplementAgentOptions,
+  policy: AgentPolicy,
+  routes: ArtifactRoutes,
+) {
   // Sandbox the built-in filesystem tools (ls/glob/grep/read/edit) to the
   // workspace via `virtualMode`. With the default (virtualMode=false) those
   // tools accept arbitrary absolute paths, so an exploratory model can glob

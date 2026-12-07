@@ -34,7 +34,7 @@ describe("checkActorPermission", () => {
       repos: { getCollaboratorPermissionLevel: async () => ({ data: { permission: "read" } }) },
     });
     const res = await checkActorPermission(octokit, params);
-    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected a refusal");
     expect(res.reason).toContain("read");
   });
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
-import { runAgentStream, type StreamActivity, type TodoItem } from "../src/agent/stream.js";
+import type { Todo } from "langchain";
+import { runAgentStream, type StreamActivity } from "../src/agent/stream.js";
 
 /** A fake agent whose stream yields the given "values"-mode state chunks. */
 function fakeAgent(chunks: unknown[]) {
@@ -55,7 +56,7 @@ describe("runAgentStream", () => {
   });
 
   test("mirrors the latest todos plan and reports it on progress", async () => {
-    const seen: TodoItem[][] = [];
+    const seen: Todo[][] = [];
     const chunks = [
       { todos: [{ content: "step 1", status: "in_progress" }], messages: [] },
       { todos: [{ content: "step 1", status: "completed" }], messages: [new AIMessage("ok")] },
@@ -74,6 +75,12 @@ describe("runAgentStream", () => {
     expect(result.todos).toEqual([{ content: "step 1", status: "completed" }]);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.at(-1)).toEqual([{ content: "step 1", status: "completed" }]);
+  });
+
+  test("normalizes a todo status outside the harness's set to pending", async () => {
+    const chunks = [{ todos: [{ content: "odd", status: "blocked" }], messages: [] }];
+    const result = await runAgentStream(fakeAgent(chunks), {}, opts);
+    expect(result.todos).toEqual([{ content: "odd", status: "pending" }]);
   });
 
   test("reports typed tool activity without duplicating streamed state", async () => {

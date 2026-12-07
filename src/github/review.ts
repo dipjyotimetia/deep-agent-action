@@ -147,14 +147,18 @@ export function applySuggestion(fileText: string, line: number, suggestion: stri
  * `applicable` findings from the highest line number down so earlier edits
  * don't shift the line numbers of edits still pending in the same file.
  */
+/** A finding that carries a suggestion and a real line, so it can be auto-applied. */
+export type ApplicableFinding = ReviewFinding & { suggestion: string };
+
 export function partitionApplicableFindings(findings: ReviewFinding[]): {
-  applicable: ReviewFinding[];
+  applicable: ApplicableFinding[];
   unhandled: ReviewFinding[];
 } {
-  const applicable: ReviewFinding[] = [];
+  const applicable: ApplicableFinding[] = [];
   const unhandled: ReviewFinding[] = [];
   for (const f of findings) {
-    (f.suggestion && f.line > 0 ? applicable : unhandled).push(f);
+    if (f.suggestion && f.line > 0) applicable.push({ ...f, suggestion: f.suggestion });
+    else unhandled.push(f);
   }
   return { applicable, unhandled };
 }
@@ -174,7 +178,7 @@ export function applyReviewSuggestions(
   const { applicable, unhandled } = partitionApplicableFindings(findings);
   const applied: ReviewFinding[] = [];
 
-  const byPath = new Map<string, ReviewFinding[]>();
+  const byPath = new Map<string, ApplicableFinding[]>();
   for (const f of applicable) {
     const bucket = byPath.get(f.path) ?? [];
     bucket.push(f);
@@ -195,7 +199,7 @@ export function applyReviewSuggestions(
         unhandled.push(f);
         continue;
       }
-      text = applySuggestion(text, f.line, f.suggestion!);
+      text = applySuggestion(text, f.line, f.suggestion);
       applied.push(f);
       changed = true;
     }

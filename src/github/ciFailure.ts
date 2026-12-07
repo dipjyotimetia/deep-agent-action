@@ -1,4 +1,5 @@
 import * as core from "@actions/core";
+import type { WorkflowRun } from "@octokit/webhooks-types";
 import type { Octokit } from "./client.js";
 import type { GitHubContext } from "../types.js";
 
@@ -19,24 +20,16 @@ export interface CiFailureInfo {
 const MAX_LOG_CHARS = 24_000;
 const MAX_JOBS = 5;
 
-type WorkflowRunPayload = {
-  id?: number;
-  name?: string;
-  html_url?: string;
-  conclusion?: string | null;
-  head_branch?: string | null;
-  head_sha?: string | null;
-  pull_requests?: Array<{ number?: number; head?: { repo?: { id?: number } } }>;
-  head_repository?: { full_name?: string | null } | null;
-  repository?: { full_name?: string | null } | null;
-};
-
-/** Extract the nested `workflow_run` object from a workflow_run webhook payload. */
-export function workflowRunFromPayload(payload: unknown): WorkflowRunPayload | undefined {
+/**
+ * Extract the nested `workflow_run` object from a workflow_run webhook payload.
+ * Typed with the official webhook shape; callers still guard each field, since
+ * the payload is not validated at runtime.
+ */
+export function workflowRunFromPayload(payload: unknown): WorkflowRun | undefined {
   if (payload == null || typeof payload !== "object") return undefined;
   const run = (payload as { workflow_run?: unknown }).workflow_run;
   if (run == null || typeof run !== "object") return undefined;
-  return run as WorkflowRunPayload;
+  return run as WorkflowRun;
 }
 
 /** True when the failed run's head came from a fork of this repository. */

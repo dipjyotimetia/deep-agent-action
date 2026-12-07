@@ -1,29 +1,18 @@
 import type {
   Issue,
   IssueComment,
+  IssuesAssignedEvent,
+  IssuesLabeledEvent,
   Label,
   PullRequest,
   PullRequestReviewComment,
+  WorkflowRun,
 } from "@octokit/webhooks-types";
 import type { context } from "@actions/github";
 import type { GitHubContext } from "../types.js";
 
 /** The webhook event payload, as typed by @actions/github's context. */
 type WebhookPayload = (typeof context)["payload"];
-
-/** Narrow slice of `workflow_run` we read from the Actions payload. */
-interface WorkflowRunSlice {
-  conclusion?: string | null;
-  actor?: { login?: string | null };
-  head_branch?: string | null;
-  head_repository?: { full_name?: string | null } | null;
-  repository?: { full_name?: string | null } | null;
-  pull_requests?: Array<{
-    number?: number;
-    head?: { ref?: string; repo?: { full_name?: string | null } | null } | null;
-    base?: { repo?: { full_name?: string | null } | null } | null;
-  }> | null;
-}
 
 /** Minimal shape of the @actions/github context we consume. Kept narrow for testability. */
 export interface RawContext {
@@ -70,10 +59,12 @@ export function parseContext(raw: RawContext): GitHubContext {
   // The specific label/assignee this event just added, not just any label/assignee
   // currently on the issue (which `labels` above already captures).
   const eventLabel: string | undefined =
-    eventAction === "labeled" ? (payload as { label?: Label }).label?.name : undefined;
+    eventAction === "labeled"
+      ? (payload as Partial<Pick<IssuesLabeledEvent, "label">>).label?.name
+      : undefined;
   const eventAssignee: string | undefined =
     eventAction === "assigned"
-      ? (payload as { assignee?: { login?: string } }).assignee?.login
+      ? (payload as Partial<Pick<IssuesAssignedEvent, "assignee">>).assignee?.login
       : undefined;
 
   // workflow_run: prefer the observed run's actor and associate the first PR.
@@ -85,8 +76,9 @@ export function parseContext(raw: RawContext): GitHubContext {
   let prHeadRepoFullName = pr?.head?.repo?.full_name;
   let prBaseRepoFullName = pr?.base?.repo?.full_name;
   if (eventName === "workflow_run") {
-    // @actions/github does not ship a typed workflow_run payload; narrow locally.
-    const run = (payload as { workflow_run?: WorkflowRunSlice }).workflow_run;
+    // @actions/github does not type workflow_run; use the official webhook shape,
+    // still optional-chained so a malformed payload degrades instead of throwing.
+    const run = (payload as { workflow_run?: WorkflowRun }).workflow_run;
     workflowRunConclusion = run?.conclusion ?? undefined;
     if (typeof run?.actor?.login === "string" && run.actor.login) actor = run.actor.login;
     const prs = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
@@ -95,9 +87,10 @@ export function parseContext(raw: RawContext): GitHubContext {
       resolvedEntityNumber = firstPr.number;
       resolvedIsPR = true;
       prHeadRef = firstPr.head?.ref ?? run?.head_branch ?? prHeadRef;
-      prHeadRepoFullName =
-        firstPr.head?.repo?.full_name ?? run?.head_repository?.full_name ?? undefined;
-      prBaseRepoFullName = firstPr.base?.repo?.full_name ?? run?.repository?.full_name ?? undefined;
+      // A workflow_run PR's `repo` is a RepoRef (id/url/name, no full_name), so
+      // fork detection reads the run's own head and base repositories.
+      prHeadRepoFullName = run?.head_repository?.full_name ?? undefined;
+      prBaseRepoFullName = run?.repository?.full_name ?? undefined;
     } else if (run?.head_branch) {
       prHeadRef = run.head_branch;
       prHeadRepoFullName = run.head_repository?.full_name ?? undefined;

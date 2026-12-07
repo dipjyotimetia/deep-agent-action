@@ -38,16 +38,6 @@
           }
         }
       }
-    },
-    {
-      "includes": ["src/agent/stream.ts"],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noExplicitAny": "off"
-          }
-        }
-      }
     }
   ]
 }

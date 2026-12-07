@@ -226,7 +226,7 @@ async function run(): Promise<void> {
   const fork = forkRunAllowed(ctx, config.forkAllowLabel);
   if (!fork.allowed) {
     core.endGroup();
-    await refuse(octokit, ctx, record, fork.reason!);
+    await refuse(octokit, ctx, record, fork.reason);
     return;
   }
 
@@ -264,7 +264,7 @@ async function run(): Promise<void> {
     }
     if (!perm.ok) {
       core.endGroup();
-      await refuse(octokit, ctx, record, perm.reason!);
+      await refuse(octokit, ctx, record, perm.reason);
       return;
     }
   }
