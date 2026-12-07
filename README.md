@@ -389,6 +389,18 @@ commit SHA (or a full-length tag SHA):
 
 Contributions are welcome. The action is TypeScript run directly on [Bun](https://bun.sh) — no build/bundle step. See [CONTRIBUTING.md](CONTRIBUTING.md) for the dev loop, project layout, and how to add a provider. For an audit of the feature surface — strengths, recently closed gaps, and the roadmap — see [docs/feature-review.md](docs/feature-review.md).
 
+Before opening a PR, run one command:
+
+```bash
+bun install
+bun run verify          # format, lint, typecheck, tests, smoke — what CI runs, cheapest first
+bun run verify --quick  # while iterating: only the tests related to your diff
+```
+
+`bun run verify` also lists the items in [REVIEW.md](REVIEW.md) that your diff triggers. That file is the reviewer's checklist of the invariants tests can't fully prove (landing order, fork trust, the shell guardrail, and so on). Confirm each listed item in your PR description; `bun run checklist` prints them in full. Behavior changes need a test that fails without the fix, and invariants in pure logic get a property in [`test/properties.test.ts`](test/properties.test.ts).
+
+**Working with a coding agent?** [CLAUDE.md](CLAUDE.md) holds the repository's rules for agents. The [`verify` skill](.claude/skills/verify/SKILL.md) and the hooks in [`.claude/settings.json`](.claude/settings.json) make Claude Code verify its own changes before it finishes: it gets up to three rounds to fix a failing check, then hands the problem back to you.
+
 ## License
 
 [MIT](LICENSE) © Dipjyoti Metia
