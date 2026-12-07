@@ -167,10 +167,14 @@ describe("buildSandboxEnv", () => {
 const dockerImage = process.env.DEEP_AGENT_DOCKER_TEST_IMAGE;
 
 describe.skipIf(!dockerImage)("DockerShellRunner (live)", () => {
-  function repoWithRunner(network: "none" | "bridge" = "none") {
+  function repoWithRunner(
+    network: "none" | "bridge" = "none",
+    // Cold image pulls / first container start on GHA can exceed a few seconds.
+    timeoutSeconds = 30,
+  ) {
     const cwd = dir();
     execFileSync("git", ["init", "-q"], { cwd });
-    const runner = new DockerShellRunner(options(cwd, { timeoutSeconds: 3 }), {
+    const runner = new DockerShellRunner(options(cwd, { timeoutSeconds }), {
       image: dockerImage!,
       network,
     });
@@ -220,7 +224,8 @@ describe.skipIf(!dockerImage)("DockerShellRunner (live)", () => {
   }, 60_000);
 
   test("a timeout kills the container", async () => {
-    const { cwd, runner } = repoWithRunner();
+    // Keep a short command timeout so sleep 8 is interrupted (exit 124).
+    const { cwd, runner } = repoWithRunner("none", 3);
     const result = await runner.run("sleep 8; touch late.txt");
     expect(result.exitCode).toBe(124);
     await Bun.sleep(1_000);

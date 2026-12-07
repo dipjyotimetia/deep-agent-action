@@ -29,7 +29,14 @@ export interface McpSandboxOptions {
   workspace: string;
 }
 
-type Connection = Record<string, unknown> & { command?: unknown; args?: unknown; env?: unknown };
+type Connection = Record<string, unknown> & {
+  command?: unknown;
+  args?: unknown;
+  env?: unknown;
+  mode?: unknown;
+  transport?: unknown;
+  type?: unknown;
+};
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -98,6 +105,40 @@ export function sandboxMcpConfig(
 const EMPTY: McpHandle = { tools: [], close: async () => {} };
 
 /**
+ * Adapt workflow `mcp_config` to @langchain/mcp-adapters v2 defaults without
+ * breaking existing 1.x-era server configs:
+ * - keep tool names unprefixed (v2 defaults to `server_tool`)
+ * - default stdio servers to `mode: "legacy"` (v2 `auto`/`modern` hangs on
+ *   newline-framed SDK 1 servers still common in the wild)
+ * - treat connection failures as skippable unless the workflow opted into throw
+ */
+export function normalizeMcpClientConfig(config: Record<string, unknown>): Record<string, unknown> {
+  const nested = "mcpServers" in config;
+  const servers = asRecord(nested ? config.mcpServers : config);
+  const rewritten = Object.fromEntries(
+    Object.entries(servers).map(([name, value]) => {
+      const server = asRecord(value) as Connection;
+      if (!isStdio(server)) return [name, value];
+      if (server.mode != null) return [name, value];
+      return [name, { ...server, mode: "legacy" }];
+    }),
+  );
+
+  const top: Record<string, unknown> = nested
+    ? { ...config, mcpServers: rewritten }
+    : { ...rewritten };
+
+  // Only fill defaults when the workflow omitted them.
+  if (top.prefixToolNameWithServerName === undefined) {
+    top.prefixToolNameWithServerName = false;
+  }
+  if (top.onConnectionError === undefined && top.throwOnLoadError === undefined) {
+    top.onConnectionError = "ignore";
+  }
+  return top;
+}
+
+/**
  * Load tools from MCP servers described by an `mcp_config` JSON string
  * (`{ "mcpServers": { name: { command, args, env } | { url } } }`).
  *
@@ -150,6 +191,8 @@ export async function loadMcpTools(
       );
     }
   }
+
+  config = normalizeMcpClientConfig(config);
 
   let client: MultiServerMCPClient | undefined;
   const close = async () => {

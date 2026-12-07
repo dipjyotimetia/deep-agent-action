@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { loadMcpTools, sandboxMcpConfig } from "../src/agent/mcp.js";
+import { loadMcpTools, normalizeMcpClientConfig, sandboxMcpConfig } from "../src/agent/mcp.js";
 
 const sandbox = {
   image: "node:22",
@@ -79,6 +79,24 @@ describe("loadMcpTools", () => {
     expect((await loadMcpTools("")).tools).toEqual([]);
     expect((await loadMcpTools("{not json")).tools).toEqual([]);
     expect((await loadMcpTools("[1]")).tools).toEqual([]);
+  });
+});
+
+describe("normalizeMcpClientConfig", () => {
+  test("defaults stdio servers to legacy mode and keeps tool names unprefixed", () => {
+    const normalized = normalizeMcpClientConfig({
+      mcpServers: {
+        fetch: { command: "uvx", args: ["mcp-server-fetch"] },
+        remote: { url: "https://mcp.example.com" },
+        modern: { command: "node", args: ["s.js"], mode: "modern" },
+      },
+    });
+    const servers = normalized.mcpServers as Record<string, any>;
+    expect(servers.fetch.mode).toBe("legacy");
+    expect(servers.modern.mode).toBe("modern");
+    expect(servers.remote.mode).toBeUndefined();
+    expect(normalized.prefixToolNameWithServerName).toBe(false);
+    expect(normalized.onConnectionError).toBe("ignore");
   });
 });
 
