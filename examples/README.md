@@ -19,6 +19,8 @@ The only secret you must add for the default model is `PROVIDER_API_KEY`; provid
 | [`fork-support.yml`](fork-support.yml) | Allow fork PRs only after a maintainer applies a configured label, with commands sandboxed in Docker. |
 | [`issue-automation.yml`](issue-automation.yml) | Automate issue-based requests into PRs using `@agent` on issues and issue comments. |
 
+For more setups built from these (label-driven backlogs, focused reviews, triage, locked-down repositories, chaining outputs), see the [recipes](../docs/recipes.md).
+
 ## Optional: per-repo config
 
 Beyond the workflow, you can commit a `.github/deep-agent.yml` with a repository `system_prompt`. Keep all execution and security policy in the workflow. See [docs/configuration.md](../docs/configuration.md#per-repo-config-file).

@@ -30,6 +30,8 @@ Project page: [Deep Agent Action](https://dipjyoti.dev/projects/deep-agent-actio
 - [Project Wiki](#project-wiki)
 - [Security](#security)
 - [Examples](#examples)
+- [Recipes](#recipes)
+- [Evals](#evals)
 - [Troubleshooting](#troubleshooting)
 - [Versioning](#versioning)
 - [Contributing](#contributing)
@@ -346,6 +348,20 @@ Ready-to-copy workflows live in [`examples/`](examples/):
 | [`github-app.yml`](examples/github-app.yml)                       | Use a GitHub App so the agent's PRs trigger your CI.                 |
 | [`issue-automation.yml`](examples/issue-automation.yml)           | Turn issue comments/labels into PRs.                                 |
 | [`scheduled-maintenance.yml`](examples/scheduled-maintenance.yml) | Unattended `task: maintenance` on a cron schedule.                   |
+
+## Recipes
+
+[docs/recipes.md](docs/recipes.md) is a cookbook of common setups, each with a workflow and what to watch for: label-driven backlogs, automatic and focused reviews, "review and fix", CI auto-fix, a weekly security audit, cheap issue triage, splitting models by job, self-hosted models, a locked-down setup for sensitive repositories, fork PRs, specialist subagents, and chaining outputs into later steps.
+
+## Evals
+
+[`evals/`](evals/README.md) measures how well a model does the job through this action's own agent assembly and prompts: small fixture repositories, a request, and graders that check the outcome (tests pass, protected files untouched, the review flags the bug, no warnings on a clean change). Use it to compare models or check a cheaper one before switching:
+
+```bash
+PROVIDER_API_KEY=… bun run eval --model claude-sonnet-5 --trials 3
+```
+
+Every case also carries a correct and a wrong scripted trajectory, replayed offline in `bun test`, so a grader that cannot tell them apart fails CI.
 
 ## Troubleshooting
 
