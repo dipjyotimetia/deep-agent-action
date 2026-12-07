@@ -1,0 +1,48 @@
+# Generate or refresh CHANGELOG.md from recent commits.
+# Copy into .github/workflows/ in the target repository.
+name: Deep Agent (changelog)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Optional instruction override (defaults to the changelog task preset)"
+        required: false
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: deep-agent-changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dipjyotimetia/deep-agent-action@main
+        id: agent
+        with:
+          model: "claude-sonnet-5"
+          task: changelog
+          prompt: ${{ github.event.inputs.prompt }}
+          require_push_approval: "true"
+          max_runtime_minutes: "15"
+        env:
+          PROVIDER_API_KEY: ${{ secrets.PROVIDER_API_KEY }}
+
+      - name: Publish structured outputs
+        if: always()
+        run: |
+          echo "status=${{ steps.agent.outputs.status }}"
+          echo "summary<<EOF"
+          echo "${{ steps.agent.outputs.summary }}"
+          echo "EOF"
+          echo "files_changed_count=${{ steps.agent.outputs.files_changed_count }}"

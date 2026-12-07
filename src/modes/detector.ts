@@ -41,14 +41,25 @@ export function detectMode(
   opts: {
     triggerPhrase: string;
     prompt?: string;
+    /** Ready-made task preset id; with schedule/dispatch/workflow_run it can replace a prompt. */
+    task?: string;
     /** Label that bypasses the trigger-phrase check when just added to an issue. */
     autoRunLabel?: string;
     /** Assignee that bypasses the trigger-phrase check when just assigned to an issue. */
     autoRunAssignee?: string;
+    /**
+     * Bare `pull_request` actions that auto-trigger without a mention
+     * (refined to review mode by the caller).
+     */
+    autoReviewOn?: string[];
   },
 ): Mode {
-  // workflow_dispatch (or any event) with an explicit prompt always runs the agent.
-  if (opts.prompt && opts.prompt.trim()) return "agent";
+  const hasPrompt = Boolean(opts.prompt && opts.prompt.trim());
+  const hasTask = Boolean(opts.task && opts.task.trim());
+
+  // Explicit prompt/task always runs the agent on dispatch-style events, and
+  // also unlocks schedule / workflow_run automation below.
+  if (hasPrompt && ctx.eventName !== "workflow_run") return "agent";
 
   switch (ctx.eventName) {
     case "issue_comment":
@@ -61,9 +72,26 @@ export function detectMode(
       if (opts.autoRunAssignee && ctx.eventAssignee === opts.autoRunAssignee) return "agent";
       return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
 
-    case "pull_request":
-      if (!MENTIONABLE_PR_ACTIONS.has(ctx.eventAction ?? "")) return "noop";
+    case "pull_request": {
+      const action = ctx.eventAction ?? "";
+      if (opts.autoReviewOn?.includes(action)) return "agent";
+      if (!MENTIONABLE_PR_ACTIONS.has(action)) return "noop";
       return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
+    }
+
+    case "schedule":
+    case "workflow_dispatch":
+      // A task preset alone is enough for unattended/manual automation.
+      return hasPrompt || hasTask ? "agent" : "noop";
+
+    case "workflow_run":
+      // Only react to completed failures, and only when the workflow opted into
+      // automation with an explicit prompt or task (typically task=fix-ci).
+      if (ctx.eventAction !== "completed") return "noop";
+      if (ctx.workflowRunConclusion !== "failure" && ctx.workflowRunConclusion !== "timed_out") {
+        return "noop";
+      }
+      return hasPrompt || hasTask ? "agent" : "noop";
 
     default:
       return "noop";

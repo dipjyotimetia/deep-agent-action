@@ -35,6 +35,32 @@ describe("detectMode", () => {
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
   });
 
+  test("bare pull_request with auto_review_on matching the action runs", () => {
+    const ctx = makeContext({
+      eventName: "pull_request",
+      eventAction: "opened",
+      triggerText: "no mention here",
+      isPR: true,
+    });
+    expect(
+      detectMode(ctx, {
+        triggerPhrase: phrase,
+        autoReviewOn: ["opened", "synchronize"],
+      }),
+    ).toBe("agent");
+  });
+
+  test("bare pull_request synchronize is noop unless listed in auto_review_on", () => {
+    const ctx = makeContext({
+      eventName: "pull_request",
+      eventAction: "synchronize",
+      triggerText: "no mention",
+      isPR: true,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+    expect(detectMode(ctx, { triggerPhrase: phrase, autoReviewOn: ["synchronize"] })).toBe("agent");
+  });
+
   test("issues opened with the phrase runs the agent", () => {
     const ctx = makeContext({
       eventName: "issues",
@@ -46,6 +72,45 @@ describe("detectMode", () => {
 
   test("unrelated events are a no-op", () => {
     const ctx = makeContext({ eventName: "push", triggerText: "@agent" });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+
+  test("schedule with a task preset runs without a prompt", () => {
+    const ctx = makeContext({ eventName: "schedule", triggerText: undefined });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "maintenance" })).toBe("agent");
+  });
+
+  test("schedule without prompt or task is a no-op", () => {
+    const ctx = makeContext({ eventName: "schedule", triggerText: undefined });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+
+  test("workflow_run completed failure with task=fix-ci runs", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "failure",
+      triggerText: undefined,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "fix-ci" })).toBe("agent");
+  });
+
+  test("workflow_run success is a no-op even with a task", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "success",
+      triggerText: undefined,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "fix-ci" })).toBe("noop");
+  });
+
+  test("workflow_run failure without prompt/task is a no-op", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "failure",
+    });
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
   });
 

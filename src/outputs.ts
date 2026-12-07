@@ -24,15 +24,35 @@ export function buildFailureRecord(error: string, model: string): RunRecord {
   };
 }
 
+/** Build the discrete Action outputs consumers can wire into later steps. */
+export function buildActionOutputs(record: RunRecord): Record<string, string> {
+  return {
+    status: record.status,
+    mode: record.mode,
+    task: record.task ?? "",
+    pr_url: record.prUrl ?? "",
+    branch: record.branch ?? "",
+    commit_sha: record.commitSha ?? "",
+    summary: record.summary ?? "",
+    files_changed: record.filesChanged.join("\n"),
+    files_changed_count: String(record.filesChanged.length),
+    cost_usd: record.costUsd != null ? String(record.costUsd) : "",
+    tokens_input: record.tokens ? String(record.tokens.input) : "",
+    tokens_output: record.tokens ? String(record.tokens.output) : "",
+    findings_count: String(record.findings?.length ?? 0),
+    findings_json: JSON.stringify(record.findings ?? []),
+    budget_stopped: record.stopReason === "budget" ? "true" : "false",
+    timed_out: record.stopReason === "timeout" ? "true" : "false",
+    stalled: record.stopReason === "stalled" ? "true" : "false",
+    result_json: JSON.stringify(record),
+  };
+}
+
 /** Emit Action outputs, a run summary, and the retained audit record file. */
 export async function emitOutputs(record: RunRecord): Promise<void> {
-  core.setOutput("status", record.status);
-  core.setOutput("pr_url", record.prUrl ?? "");
-  core.setOutput("branch", record.branch ?? "");
-  core.setOutput("budget_stopped", record.stopReason === "budget" ? "true" : "false");
-  core.setOutput("timed_out", record.stopReason === "timeout" ? "true" : "false");
-  core.setOutput("stalled", record.stopReason === "stalled" ? "true" : "false");
-  core.setOutput("result_json", JSON.stringify(record));
+  for (const [name, value] of Object.entries(buildActionOutputs(record))) {
+    core.setOutput(name, value);
+  }
 
   await writeSummary(record);
   writeAuditRecord(record);

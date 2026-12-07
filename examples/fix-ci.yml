@@ -1,0 +1,53 @@
+# Automatically attempt a fix when a named CI workflow fails on a same-repo branch/PR.
+# Copy into .github/workflows/ in the target repository.
+#
+# Requires `actions: read` so the agent can download failed job logs. Landing is
+# always approval-gated for workflow_run automation (draft PR / proposed branch).
+name: Deep Agent (fix CI)
+
+on:
+  workflow_run:
+    workflows: ["CI"] # <-- rename to your workflow's `name:`
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+  issues: write
+
+concurrency:
+  group: deep-agent-fix-ci-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Check out the failing commit so the agent edits the same tree CI saw.
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - uses: dipjyotimetia/deep-agent-action@main
+        id: agent
+        with:
+          model: "claude-sonnet-5"
+          fallback_model: "openai:gpt-4o-mini"
+          task: fix-ci
+          require_push_approval: "true"
+          max_runtime_minutes: "20"
+          max_total_tokens: "200000"
+        env:
+          PROVIDER_API_KEY: ${{ secrets.PROVIDER_API_KEY }}
+
+      - name: Downstream summary
+        if: always()
+        run: |
+          echo "status=${{ steps.agent.outputs.status }}"
+          echo "mode=${{ steps.agent.outputs.mode }}"
+          echo "task=${{ steps.agent.outputs.task }}"
+          echo "files=${{ steps.agent.outputs.files_changed_count }}"
+          echo "pr=${{ steps.agent.outputs.pr_url }}"

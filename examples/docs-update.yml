@@ -1,0 +1,38 @@
+# Update project docs to match the current code (manual or scheduled).
+# Copy into .github/workflows/ in the target repository.
+name: Deep Agent (docs)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Optional docs instruction override"
+        required: false
+  schedule:
+    - cron: "0 10 * * 3" # Wednesdays 10:00 UTC
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: deep-agent-docs
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dipjyotimetia/deep-agent-action@main
+        with:
+          model: "claude-sonnet-5"
+          task: docs
+          prompt: ${{ github.event.inputs.prompt }}
+          require_push_approval: "true"
+          max_runtime_minutes: "20"
+        env:
+          PROVIDER_API_KEY: ${{ secrets.PROVIDER_API_KEY }}

@@ -30,6 +30,7 @@ import {
   type LandResult,
 } from "../github/ops.js";
 import { assertPublishableChanges } from "../github/protectedPaths.js";
+import { withTaskSystemPrompt } from "../modes/tasks.js";
 import type { Config, GitHubContext, RunRecord } from "../types.js";
 
 type Model = Parameters<typeof buildAgent>[0]["model"];
@@ -66,12 +67,15 @@ export interface FlowParams {
 }
 
 /**
- * Append an optional repo-supplied system prompt to the base one. A fork head
- * can't shape the agent: its config is the PR author's, not the repository's.
+ * Append an optional repo-supplied system prompt and any ready-made task
+ * suffix to the base one. A fork head can't shape the agent: its config is
+ * the PR author's, not the repository's. Task presets are workflow-owned, so
+ * they still apply on fork heads.
  */
 export function systemPromptFor(p: FlowParams, base: string): string {
+  const withTask = withTaskSystemPrompt(base, p.config.task);
   const extra = isUntrustedPrHead(p.ctx) ? undefined : p.repoConfig.systemPrompt;
-  return extra ? `${base}\n\n${extra}` : base;
+  return extra ? `${withTask}\n\n${extra}` : withTask;
 }
 
 /** Fail fast, before any expensive work, when verified_commits can't be honored. */
@@ -285,4 +289,5 @@ export function applyLandResult(record: RunRecord, land: LandResult): void {
   record.branch = land.branch;
   record.prUrl = land.prUrl;
   record.approvalPending = land.approvalPending;
+  record.commitSha = land.commitSha;
 }

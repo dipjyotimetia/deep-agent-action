@@ -67,6 +67,38 @@ describe("parseContext", () => {
     expect(ctx.eventAssignee).toBeUndefined();
   });
 
+  test("normalizes a failed workflow_run against an associated PR", () => {
+    const ctx = parseContext(
+      makeRaw({
+        eventName: "workflow_run",
+        actor: "github-actions[bot]",
+        payload: {
+          action: "completed",
+          workflow_run: {
+            id: 99,
+            conclusion: "failure",
+            head_branch: "fix-ci",
+            actor: { login: "alice" },
+            pull_requests: [
+              {
+                number: 44,
+                head: { ref: "fix-ci", repo: { full_name: "acme/widgets" } },
+                base: { repo: { full_name: "acme/widgets" } },
+              },
+            ],
+            head_repository: { full_name: "acme/widgets" },
+            repository: { full_name: "acme/widgets" },
+          },
+        },
+      }),
+    );
+    expect(ctx.actor).toBe("alice");
+    expect(ctx.workflowRunConclusion).toBe("failure");
+    expect(ctx.isPR).toBe(true);
+    expect(ctx.entityNumber).toBe(44);
+    expect(ctx.prHeadRef).toBe("fix-ci");
+  });
+
   test("captures the assignee just added on an assigned issues event", () => {
     const ctx = parseContext(
       makeRaw({

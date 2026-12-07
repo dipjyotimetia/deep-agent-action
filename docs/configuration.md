@@ -19,24 +19,28 @@ All inputs are optional. Source of truth: [`action.yml`](../action.yml).
 | Input                          | Default  | Notes                                                                                                                                                                                                                     |
 | ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `trigger_phrase`               | `@agent` | Matched at a word boundary, case-insensitive — `@agentic` does not match `@agent`.                                                                                                                                        |
-| `prompt`                       | —        | An explicit instruction that bypasses the trigger phrase. Used for `workflow_dispatch`, but works on any event — including `schedule`, see [`examples/scheduled-maintenance.yml`](../examples/scheduled-maintenance.yml). |
+| `prompt`                       | —        | An explicit instruction that bypasses the trigger phrase. Used for `workflow_dispatch`, `schedule`, and `workflow_run`; see the task presets below.                                                                        |
+| `task`                         | —        | Ready-made preset: `fix-ci`, `changelog`, `docs`, `maintenance`, `security-audit`. Provides a default instruction and system-prompt suffix. An explicit `prompt` overrides the instruction text. See [`examples/`](../examples/). |
+| `auto_review_on`               | —        | Comma/newline-separated `pull_request` actions that auto-trigger review without a mention (e.g. `opened,synchronize,ready_for_review`). Empty keeps mention-only behavior. See [`examples/review.yml`](../examples/review.yml). |
 | `auto_run_label`               | —        | Label that, when applied to an issue, runs the agent without a trigger-phrase match. The issue's title/body (or `auto_run_default_instruction`) becomes the instruction.                                                  |
 | `auto_run_assignee`            | —        | GitHub username that, when assigned to an issue, runs the agent without a trigger-phrase match.                                                                                                                           |
 | `auto_run_default_instruction` | —        | Fallback instruction for an `auto_run_label`/`auto_run_assignee` event when the issue has no usable title/body text.                                                                                                      |
 
 ### Model
 
-| Input      | Default           | Notes                                                                            |
-| ---------- | ----------------- | -------------------------------------------------------------------------------- |
-| `model`    | `claude-sonnet-5` | Optionally provider-prefixed (`openai:gpt-5`). See [providers.md](providers.md). |
-| `base_url` | —                 | Required for the `openai-compatible` provider; ignored otherwise.                |
+| Input            | Default           | Notes                                                                                                      |
+| ---------------- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `model`          | `claude-sonnet-5` | Optionally provider-prefixed (`openai:gpt-5`). See [providers.md](providers.md).                           |
+| `fallback_model` | —                 | Optional provider-prefixed model used when the primary model fails to initialize.                          |
+| `base_url`       | —                 | Required for the `openai-compatible` provider; ignored otherwise.                                          |
 
 ### Authorization
 
-| Input                 | Default       | Notes                                                                                                            |
-| --------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `allowed_permissions` | `write,admin` | Comma-separated repo permission levels allowed to trigger the agent. `maintain` satisfies a `write` requirement. |
-| `fork_allow_label`    | —             | A label a write-access user applies to a fork PR to authorize a run. If unset, fork PRs **never** run.           |
+| Input                     | Default       | Notes                                                                                                            |
+| ------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `allowed_permissions`     | `write,admin` | Comma-separated repo permission levels allowed to trigger the agent. `maintain` satisfies a `write` requirement. |
+| `fork_allow_label`        | —             | A label a write-access user applies to a fork PR to authorize a run. If unset, fork PRs **never** run.           |
+| `allow_automation_actors` | `false`       | Allow bot actors on schedule/dispatch automation. Same-repo `workflow_run` CI-fix already allows bots and forces approval-gated landing; fork `workflow_run` heads are always refused. |
 
 ### Landing changes
 

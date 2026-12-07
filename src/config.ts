@@ -4,6 +4,7 @@ import { parseFilesystemPermissions, parseHarnessProfile } from "./agent/policy.
 import { parseSubagents } from "./agent/subagents.js";
 import { DEFAULT_PROTECTED_PATHS, parseProtectedPaths } from "./github/protectedPaths.js";
 import { DEFAULT_TRIAGE_LABELS, type TriageLabels } from "./modes/triage.js";
+import { parseTask } from "./modes/tasks.js";
 
 /** Default shell commands the agent is allowed to run. */
 export const DEFAULT_ALLOWED_COMMANDS = [
@@ -211,11 +212,17 @@ export function loadConfig(): Config {
   const allowedCommands = parseList(core.getInput("allowed_commands"));
   const deniedCommands = parseList(core.getInput("denied_commands"));
 
+  const fallbackRaw = core.getInput("fallback_model") || undefined;
+
   return {
     triggerPhrase: core.getInput("trigger_phrase") || "@agent",
     prompt: core.getInput("prompt") || undefined,
+    task: parseTask(core.getInput("task") || undefined),
+    autoReviewOn: parseList(core.getInput("auto_review_on")),
     model: normalizeModel(core.getInput("model") || "claude-sonnet-5").full,
+    fallbackModel: fallbackRaw ? normalizeModel(fallbackRaw).full : undefined,
     baseUrl: core.getInput("base_url") || undefined,
+    allowAutomationActors: parseBool(core.getInput("allow_automation_actors")),
     allowedPermissions: parseList(core.getInput("allowed_permissions") || "write,admin"),
     allowedCommands: allowedCommands.length ? allowedCommands : DEFAULT_ALLOWED_COMMANDS,
     deniedCommands: [...DEFAULT_DENIED_COMMANDS, ...deniedCommands],

@@ -10,11 +10,12 @@ import { parseContext } from "./github/context.js";
 import { detectMode, isReviewRequest, isReviewAndFixRequest } from "./modes/detector.js";
 import { finalizeTriageRun, runTriageCheck, type TriageHandoff } from "./modes/triage.js";
 import { resolveToken } from "./github/auth.js";
+import { buildCiFixInstruction, isForkWorkflowRun, loadCiFailureInfo } from "./github/ciFailure.js";
 import { makeOctokit, githubServerUrl, type Octokit } from "./github/client.js";
 import { forkRunAllowed } from "./github/fork.js";
 import { checkActorPermission } from "./github/validation/permissions.js";
 import { checkActorIsHuman } from "./github/validation/actor.js";
-import { extractInstruction } from "./github/validation/trigger.js";
+import { checkContainsTrigger, extractInstruction } from "./github/validation/trigger.js";
 import {
   addEyesReaction,
   createTrackingComment,
@@ -103,6 +104,7 @@ async function run(): Promise<void> {
     status: "skipped",
     mode: "noop",
     model: config.model,
+    task: config.task?.id,
     plan: [],
     toolCalls: [],
     filesChanged: [],
@@ -112,8 +114,10 @@ async function run(): Promise<void> {
   const modeDetected = detectMode(ctx, {
     triggerPhrase: config.triggerPhrase,
     prompt: config.prompt,
+    task: config.task?.id,
     autoRunLabel: config.autoRunLabel,
     autoRunAssignee: config.autoRunAssignee,
+    autoReviewOn: config.autoReviewOn,
   });
   // A new issue with no trigger phrase is otherwise a silent no-op; when
   // enabled, triage gets one shot at classifying it (open a PR, request a
@@ -149,26 +153,24 @@ async function run(): Promise<void> {
     ((config.autoRunLabel && ctx.eventLabel === config.autoRunLabel) ||
       (config.autoRunAssignee && ctx.eventAssignee === config.autoRunAssignee));
 
-  // P0-2: resolve the instruction.
-  const instruction =
+  const isAutoReview =
+    ctx.eventName === "pull_request" &&
+    Boolean(ctx.eventAction && config.autoReviewOn.includes(ctx.eventAction)) &&
+    !checkContainsTrigger(ctx.triggerText, config.triggerPhrase);
+
+  // P0-2: resolve the base instruction (CI log enrichment happens after auth).
+  let instruction =
     triageHandoff?.instruction ||
     config.prompt?.trim() ||
     extractInstruction(ctx.triggerText, config.triggerPhrase) ||
-    (isAutoRun ? (config.autoRunDefaultInstruction ?? "") : "");
-  record.instruction = instruction;
+    config.task?.defaultInstruction ||
+    (isAutoRun ? (config.autoRunDefaultInstruction ?? "") : "") ||
+    (isAutoReview ? "review this pull request" : "");
   if (!instruction) {
     core.info("Trigger matched but no instruction text was provided; exiting.");
     await emitOutputs(record);
     return;
   }
-
-  // Refine to review mode when a PR mention asks for a review (or triage
-  // decided this issue is actually a PR asking for one). "review and fix"
-  // "review and fix" additionally applies the review's own single-line
-  // suggestions and lands them as a commit.
-  const mode: Mode = ctx.isPR && isReviewRequest(instruction) ? "review" : "agent";
-  record.mode = mode;
-  const applyFixes = mode === "review" && isReviewAndFixRequest(instruction);
 
   // P0-12: mint a scoped, short-lived token — reuse triage's if it already
   // minted one (it already ran the same auth checks below for this actor).
@@ -185,6 +187,32 @@ async function run(): Promise<void> {
 
   await resolvePrRefs(octokit, ctx);
 
+  // workflow_run CI-fix: never touch fork heads; always land behind approval.
+  if (ctx.eventName === "workflow_run") {
+    if (isForkWorkflowRun(ctx)) {
+      await refuse(
+        octokit,
+        ctx,
+        record,
+        "Refusing workflow_run automation for a fork head (untrusted code/logs).",
+      );
+      return;
+    }
+    config = { ...config, requirePushApproval: true };
+    const failure = await loadCiFailureInfo(octokit, ctx);
+    if (failure) instruction = buildCiFixInstruction(instruction, failure);
+  }
+
+  record.instruction = instruction;
+
+  // Refine to review mode when a PR mention asks for a review (or triage
+  // decided this issue is actually a PR asking for one). "review and fix"
+  // additionally applies the review's own single-line suggestions and lands
+  // them as a commit.
+  const mode: Mode = ctx.isPR && isReviewRequest(instruction) ? "review" : "agent";
+  record.mode = mode;
+  const applyFixes = mode === "review" && isReviewAndFixRequest(instruction);
+
   // P0-4: fork-PR secret protection (before any agent execution).
   const fork = forkRunAllowed(ctx, config.forkAllowLabel);
   if (!fork.allowed) {
@@ -193,23 +221,35 @@ async function run(): Promise<void> {
   }
 
   // P0-3: authorization — independent checks run together. Ignore bots
-  // silently. Skipped for a triage handoff: runTriageCheck already verified
-  // this exact actor/repo pass the same checks moments ago.
+  // silently, except trusted automation events (same-repo workflow_run, or
+  // allow_automation_actors). Skipped for a triage handoff: runTriageCheck
+  // already verified this exact actor/repo pass the same checks moments ago.
   if (!triageHandoff) {
+    const automationActorAllowed =
+      config.allowAutomationActors || (ctx.eventName === "workflow_run" && !isForkWorkflowRun(ctx));
     const [human, perm] = await Promise.all([
       checkActorIsHuman(octokit, ctx.actor),
-      checkActorPermission(octokit, {
-        owner: ctx.owner,
-        repo: ctx.repo,
-        username: ctx.actor,
-        allowed: config.allowedPermissions,
-      }),
+      automationActorAllowed
+        ? Promise.resolve({ ok: true as const, reason: undefined })
+        : checkActorPermission(octokit, {
+            owner: ctx.owner,
+            repo: ctx.repo,
+            username: ctx.actor,
+            allowed: config.allowedPermissions,
+          }),
     ]);
     if (!human.ok) {
-      core.info(`Ignoring non-human actor: ${human.reason}`);
-      record.status = "refused";
-      await emitOutputs(record);
-      return;
+      if (automationActorAllowed) {
+        core.warning(
+          `Allowing non-human actor ${ctx.actor} for ${ctx.eventName} automation; landing stays approval-gated.`,
+        );
+        config = { ...config, requirePushApproval: true };
+      } else {
+        core.info(`Ignoring non-human actor: ${human.reason}`);
+        record.status = "refused";
+        await emitOutputs(record);
+        return;
+      }
     }
     if (!perm.ok) {
       await refuse(octokit, ctx, record, perm.reason!);
@@ -269,6 +309,21 @@ async function run(): Promise<void> {
       const { provider, name } = normalizeModel(modelSpec);
       return createModel({ provider, model: name, apiKey, baseUrl: config.baseUrl });
     };
+    // Prefer the primary model; if construction fails and a fallback is
+    // configured, swap once and continue (keeps multi-provider workflows resilient).
+    let activeModelSpec = config.model;
+    let activeModel;
+    try {
+      activeModel = modelFor(activeModelSpec);
+    } catch (err) {
+      if (!config.fallbackModel) throw err;
+      core.warning(
+        `Primary model ${activeModelSpec} failed to initialize (${err instanceof Error ? err.message : err}); falling back to ${config.fallbackModel}.`,
+      );
+      activeModelSpec = config.fallbackModel;
+      activeModel = modelFor(activeModelSpec);
+      record.model = activeModelSpec;
+    }
     const flow = {
       octokit,
       ctx,
@@ -276,7 +331,7 @@ async function run(): Promise<void> {
       token: tokenResult.token,
       tokenSource: tokenResult.source,
       appSlug: tokenResult.appSlug,
-      model: modelFor(config.model),
+      model: activeModel,
       modelFor,
       instruction,
       repoConfig,

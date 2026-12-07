@@ -114,6 +114,8 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
   // Post the review — only the findings that weren't auto-applied still
   // surface as comments (an applied suggestion is already in the diff).
   await postReview(octokit, ctx, { summary: review.summary, findings: unhandled });
+  // Retain the full validated finding set for downstream Action outputs.
+  record.findings = review.findings;
   record.summary = [
     `Reviewed ${files.length} file(s); posted ${unhandled.length} inline comment(s).`,
     fixSummary,

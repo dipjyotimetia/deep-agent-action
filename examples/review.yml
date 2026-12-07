@@ -11,6 +11,9 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
+  # Opt-in bare PR events for auto-review (no @agent mention required).
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
 
 # Review mode only needs to read code and write review comments.
 permissions:
@@ -25,8 +28,11 @@ concurrency:
 
 jobs:
   review:
-    # Only run on comments that belong to a pull request.
-    if: github.event.issue.pull_request != null || github.event_name == 'pull_request_review_comment'
+    # Mentions on PR threads, or bare pull_request events handled via auto_review_on.
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event.issue.pull_request != null ||
+      github.event_name == 'pull_request_review_comment'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,6 +42,8 @@ jobs:
       - uses: dipjyotimetia/deep-agent-action@main
         with:
           trigger_phrase: "@agent"
+          # Auto-review on bare PR events (still mention-gated when this is unset).
+          auto_review_on: "opened,synchronize,ready_for_review"
           model: "claude-sonnet-5"
           max_runtime_minutes: "10"
           max_total_tokens: "250000"

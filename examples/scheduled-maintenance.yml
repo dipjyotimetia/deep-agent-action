@@ -41,9 +41,10 @@ jobs:
       - uses: dipjyotimetia/deep-agent-action@main
         with:
           model: "claude-sonnet-5"
-          prompt: >-
-            ${{ github.event.inputs.prompt ||
-            'Check for outdated dependencies and open a PR upgrading them if any are found.' }}
+          # Ready-made maintenance preset (default instruction + system guidance).
+          # An explicit prompt still overrides the instruction text when provided.
+          task: maintenance
+          prompt: ${{ github.event.inputs.prompt }}
           require_push_approval: "true" # unattended runs should always land as a draft for review
         env:
           PROVIDER_API_KEY: ${{ secrets.PROVIDER_API_KEY }}

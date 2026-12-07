@@ -62,25 +62,53 @@ export function parseContext(raw: RawContext): GitHubContext {
       ? (payload as { assignee?: { login?: string } }).assignee?.login
       : undefined;
 
+  // workflow_run: prefer the observed run's actor and associate the first PR.
+  let actor = raw.actor;
+  let workflowRunConclusion: string | undefined;
+  let resolvedEntityNumber = entityNumber;
+  let resolvedIsPR = isPR;
+  let prHeadRef = pr?.head?.ref;
+  let prHeadRepoFullName = pr?.head?.repo?.full_name;
+  let prBaseRepoFullName = pr?.base?.repo?.full_name;
+  if (eventName === "workflow_run") {
+    const run = (payload as { workflow_run?: Record<string, any> }).workflow_run;
+    workflowRunConclusion = run?.conclusion ?? undefined;
+    if (typeof run?.actor?.login === "string" && run.actor.login) actor = run.actor.login;
+    const prs = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
+    const firstPr = prs.find((p: { number?: number }) => typeof p?.number === "number");
+    if (firstPr?.number != null) {
+      resolvedEntityNumber = firstPr.number;
+      resolvedIsPR = true;
+      prHeadRef = firstPr.head?.ref ?? run?.head_branch ?? prHeadRef;
+      prHeadRepoFullName = firstPr.head?.repo?.full_name ?? run?.head_repository?.full_name;
+      prBaseRepoFullName = firstPr.base?.repo?.full_name ?? run?.repository?.full_name;
+    } else if (run?.head_branch) {
+      prHeadRef = run.head_branch;
+      prHeadRepoFullName = run.head_repository?.full_name;
+      prBaseRepoFullName = run.repository?.full_name;
+    }
+  }
+
   return {
     eventName,
     eventAction,
     owner: raw.repo.owner,
     repo: raw.repo.repo,
-    actor: raw.actor,
-    entityNumber,
-    isPR,
+    actor,
+    entityNumber: resolvedEntityNumber,
+    isPR: resolvedIsPR,
     triggerText,
     commentId: comment?.id,
     isPullRequestReviewComment,
     // Optional-chain throughout so a malformed payload degrades instead of
     // throwing (head.repo is also null for a fork from a deleted repo).
-    prHeadRepoFullName: pr?.head?.repo?.full_name,
-    prBaseRepoFullName: pr?.base?.repo?.full_name,
-    prHeadRef: pr?.head?.ref,
+    prHeadRepoFullName,
+    prBaseRepoFullName,
+    prHeadRef,
     labels,
     eventLabel,
     eventAssignee,
+    workflowRunConclusion,
     payload,
   };
 }
