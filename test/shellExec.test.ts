@@ -170,7 +170,8 @@ describe.skipIf(!dockerImage)("DockerShellRunner (live)", () => {
   function repoWithRunner(network: "none" | "bridge" = "none") {
     const cwd = dir();
     execFileSync("git", ["init", "-q"], { cwd });
-    const runner = new DockerShellRunner(options(cwd, { timeoutSeconds: 3 }), {
+    // Cold image pulls / first container start on GHA can exceed a few seconds.
+    const runner = new DockerShellRunner(options(cwd, { timeoutSeconds: 30 }), {
       image: dockerImage!,
       network,
     });
