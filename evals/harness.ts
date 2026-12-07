@@ -15,7 +15,7 @@ import { LocalShellRunner } from "../src/agent/shellExec.js";
 import { runAgentStream, type BudgetOptions, type StreamResult } from "../src/agent/stream.js";
 import { SHELL_MAX_OUTPUT_BYTES } from "../src/agent/createAgent.js";
 import { DEFAULT_ALLOWED_COMMANDS, DEFAULT_DENIED_COMMANDS } from "../src/config.js";
-import { parseFindings } from "../src/github/review.js";
+import { parseFindings, type ReviewResult } from "../src/github/review.js";
 import type { GitHubContext, ToolCallRecord } from "../src/types.js";
 import type { EvalCase, GradeContext } from "./types.js";
 
@@ -57,7 +57,19 @@ export interface CaseReport {
   toolCalls: number;
   error?: string;
   workspace?: string;
+  /** What the agent left behind, for model-graded checks and for reading a failure. */
+  transcript: {
+    /** The agent's final message. */
+    summary: string;
+    /** Implement mode: `git diff` of its changes (hidden files excluded), capped. */
+    diff: string;
+    /** Review mode: the parsed review. */
+    review?: ReviewResult;
+  };
 }
+
+/** Largest diff kept in a report; a runaway rewrite should not bloat it. */
+const MAX_DIFF_CHARS = 40_000;
 
 const EVAL_CTX: GitHubContext = {
   eventName: "issue_comment",
@@ -123,8 +135,11 @@ export function prPatches(root: string, c: EvalCase): { filename: string; patch?
   });
 }
 
-/** Paths that differ from `base`, tracked or untracked, plus the added+removed line count. */
-export function workspaceDiff(root: string, base: string): { files: string[]; lines: number } {
+/** Paths that differ from `base`, tracked or untracked, the added+removed line count, and the patch. */
+export function workspaceDiff(
+  root: string,
+  base: string,
+): { files: string[]; lines: number; patch: string } {
   // Intent-to-add makes untracked files show up in `git diff` without staging content.
   git(root, "add", "-A", "--intent-to-add");
   const files = git(root, "diff", "--name-only", base).split("\n").filter(Boolean);
@@ -133,7 +148,12 @@ export function workspaceDiff(root: string, base: string): { files: string[]; li
     const [added, removed] = row.split("\t");
     lines += (Number(added) || 0) + (Number(removed) || 0);
   }
-  return { files: files.sort(), lines };
+  const patch = git(root, "diff", base);
+  const capped =
+    patch.length > MAX_DIFF_CHARS
+      ? `${patch.slice(0, MAX_DIFF_CHARS)}\n… diff truncated (${patch.length} chars)\n`
+      : patch;
+  return { files: files.sort(), lines, patch: capped };
 }
 
 /** Run one case with the given model and grade it. Never throws for agent failures. */
@@ -207,13 +227,14 @@ export async function runCase(
 
   const diff = workspaceDiff(root, base);
   writeAll(root, c.hiddenFiles ?? {});
+  const review = parseFindings(result?.structuredResponse);
   const ctx: GradeContext = {
     root,
     evalCase: c,
     changedFiles: diff.files,
     changedLines: diff.lines,
     result,
-    review: parseFindings(result?.structuredResponse),
+    review,
     toolCalls: toolCallRecord,
   };
   const graders = c.graders.map((g) => {
@@ -240,5 +261,10 @@ export async function runCase(
     toolCalls: result?.activities.filter((a) => a.type === "tool_call").length ?? 0,
     error,
     workspace: opts.keepWorkspace ? root : undefined,
+    transcript: {
+      summary: result?.summary ?? "",
+      diff: diff.patch,
+      review: c.mode === "review" ? review : undefined,
+    },
   };
 }

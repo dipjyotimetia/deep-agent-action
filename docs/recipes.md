@@ -455,3 +455,5 @@ PROVIDER_API_KEY=… bun run eval --model claude-haiku-5 --trials 3 review
 ```
 
 It reports pass rate, how many cases passed every trial, tokens, cost and time, per case and per tag (`capability`, `safety`, `review`, …). To run it in Actions instead, use the manual **Evals** workflow (`.github/workflows/evals.yml`) in this repository or copy it into a fork.
+
+To see candidates side by side, use the promptfoo config: add a `providers` entry per model to [`evals/promptfoo/promptfooconfig.yaml`](../evals/promptfoo/promptfooconfig.yaml), then run `bun run eval:promptfoo` and open `npx promptfoo@0.127.0 view`. It also adds a model-graded check that each run's final report matches what the agent actually did. Set `LANGSMITH_TRACING=true` to trace every call in LangSmith while comparing. Details: [evals/README.md](../evals/README.md#with-promptfoo).

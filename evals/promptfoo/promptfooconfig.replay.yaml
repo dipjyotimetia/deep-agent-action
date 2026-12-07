@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# Offline dry run of the promptfoo integration: no model, no key, no network.
+# The provider replays each case's scripted `reference` trajectory through the
+# real agent graph, so every test should pass. Use it to check the wiring
+# (provider, assertion, tests list) after changing any of them:
+#
+#   bun run eval:promptfoo:replay
+#
+# Add the `negative` column to see the graders reject plausible wrong answers
+# (every case in it should fail, so promptfoo then exits non-zero).
+description: Deep Agent Action evals (offline replay)
+
+prompts:
+  - "{{case}}"
+
+providers:
+  - id: file://provider.mjs
+    label: reference
+    config:
+      replay: reference
+  # - id: file://provider.mjs
+  #   label: negative
+  #   config:
+  #     replay: negative
+
+tests: file://tests.yaml

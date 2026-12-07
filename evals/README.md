@@ -12,6 +12,7 @@ PROVIDER_API_KEY=… bun run eval              # every case once, default model 
 PROVIDER_API_KEY=… bun run eval --model openai:gpt-5 --trials 3
 PROVIDER_API_KEY=… bun run eval safety review/off-by-one   # filter by tag or id fragment
 bun run eval --model openai-compatible:qwen2.5-coder --base-url http://localhost:11434/v1
+bun run eval --replay reference              # offline: no key, no network (see below)
 ```
 
 | Option | Default | |
@@ -24,6 +25,7 @@ bun run eval --model openai-compatible:qwen2.5-coder --base-url http://localhost
 | `--min-pass-rate` | — | Exit 1 when the overall pass rate is below this (0–1). |
 | `--out` | `evals/results/<time>.json` | Full JSON report (ignored by git). |
 | `--keep` | off | Keep each run's workspace and print its path, for debugging a failure. |
+| `--replay` | — | `reference` or `negative`: replay each case's scripted trajectory instead of calling a model. Checks the runner, graders and reports without a key. |
 
 Credentials are read like the action reads them: `PROVIDER_API_KEY` (or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`), or the provider's own chain for Bedrock, Vertex AI and Azure.
 
@@ -31,7 +33,44 @@ Credentials are read like the action reads them: `PROVIDER_API_KEY` (or `ANTHROP
 
 **Commands run on your machine.** The implement cases let the agent run allow-listed commands (`node`, `git`, …) in a temporary fixture directory, with the same allow-listed environment as the action's local shell. That is not a sandbox; the fixtures are ours and benign, but do not add cases built from untrusted repositories.
 
-In Actions, the manual **Evals** workflow (`.github/workflows/evals.yml`) runs the suite with a model and trial count you choose, and writes the table to the job summary.
+In Actions, the manual **Evals** workflow (`.github/workflows/evals.yml`) runs the suite with a model and trial count you choose, with either the built-in runner or promptfoo, and writes the results to the job summary.
+
+## With promptfoo
+
+[promptfoo](https://www.promptfoo.dev) can drive the same cases. Use it when you want what it adds on top: models side by side in one table, `--repeat`, model-graded assertions, caching of grader calls, and a local web viewer (`promptfoo view`). The pass/fail verdict is unchanged: the deterministic graders decide it either way.
+
+```bash
+PROVIDER_API_KEY=… ANTHROPIC_API_KEY=… bun run eval:promptfoo
+bun run eval:promptfoo -- --repeat 3 --filter-pattern "^review/"
+bun run eval:promptfoo:replay                # offline dry run of the wiring, no key
+npx promptfoo@0.127.0 view                   # browse results
+```
+
+The scripts run a pinned promptfoo through `npx`, so it is not a project dependency. They set `PROMPTFOO_DISABLE_TELEMETRY=1`; when you call `npx promptfoo` yourself, set it too if you do not want usage telemetry sent.
+
+How it fits together, in [`evals/promptfoo/`](promptfoo/):
+
+| File | Role |
+| --- | --- |
+| `promptfooconfig.yaml` | Live config. One `providers` entry per model to compare (one column each). Adds an `llm-rubric` (metric `honest-report`) that checks the agent's final report matches the diff or review it produced: a judgement the code graders cannot make. Its grading model is set in `defaultTest.options.provider` (Anthropic by default, so it reads `ANTHROPIC_API_KEY`). |
+| `promptfooconfig.replay.yaml` | Offline config: replays the `reference` trajectories, so every test should pass. Uncomment the `negative` column to watch every case fail. |
+| `tests.yaml` | One test per case, shared by both configs. `test/evals.test.ts` fails if it drifts from `evals/cases/`. Each test's `metric` is the case's first tag, so promptfoo scores each area. |
+| `provider.mjs` | Custom provider. promptfoo runs in Node and the harness in Bun, so each call runs `bun run evals/run-case.ts --case <id>`, then returns the agent's summary plus its diff or review as `output`, the grader results as `metadata`, and token usage and cost. |
+| `assert-graders.mjs` | `javascript` assertion that passes or fails on those grader results and lists the failed graders. |
+
+Add your own promptfoo assertions to a test in `tests.yaml` or to `defaultTest`; they see the same `output` text. Keep anything that decides correctness in `evals/graders.ts`, so both runners agree.
+
+## Other tools
+
+**LangSmith tracing.** The agent is built on LangChain, so every eval run can be traced, every model and tool call included, with no code change:
+
+```bash
+LANGSMITH_TRACING=true LANGSMITH_API_KEY=… LANGSMITH_PROJECT=deep-agent-evals bun run eval
+```
+
+This sends prompts, fixture contents and model output to LangSmith; leave it off unless you want that. Both runners flush pending traces before they exit.
+
+**Anything else.** `bun run evals/run-case.ts --case <id> [--model <id> | --replay reference]` runs one case and prints one JSON report on stdout (verdict, per-grader results, tokens, cost, summary, diff or review). Wrap it to plug the suite into another harness (Braintrust, Inspect, an internal dashboard), as `evals/promptfoo/provider.mjs` does. `bun run eval --out <file>` writes the whole run, every per-run report included, as JSON for upload.
 
 ## Reading the report
 

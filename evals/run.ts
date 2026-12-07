@@ -5,6 +5,7 @@
  *   bun run eval --model openai:gpt-5 --trials 3   # any provider the action supports
  *   bun run eval review/ safety                    # filter by id fragment or tag
  *   bun run eval --min-pass-rate 0.8               # exit 1 below this pass rate (CI gate)
+ *   bun run eval --replay reference                # offline: replay scripted trajectories
  *
  * Options:
  *   --model <id>              provider-prefixed model id (env EVAL_MODEL; default claude-sonnet-5)
@@ -15,6 +16,8 @@
  *   --min-pass-rate <0..1>    fail the process when the overall pass rate is lower
  *   --out <path>              JSON report path (default evals/results/<timestamp>.json)
  *   --keep                    keep each run's workspace and print its path
+ *   --replay <kind>           replay each case's `reference` or `negative` trajectory
+ *                             instead of calling a model (no key, no network)
  *   --list                    list the selected cases and exit
  *
  * Auth is the same as the action's: PROVIDER_API_KEY (or ANTHROPIC_API_KEY,
@@ -25,10 +28,11 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { createModel } from "../src/agent/model.js";
-import { normalizeModel } from "../src/config.js";
+import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 import { selectCases } from "./cases/index.js";
 import { runCase, type CaseReport } from "./harness.js";
+import { DEFAULT_EVAL_MODEL, modelFor, modelLabel, type ModelChoice } from "./model.js";
+import { isReplayKind } from "./replay.js";
 import { renderMarkdown, summarize } from "./report.js";
 
 const { values, positionals } = parseArgs({
@@ -43,6 +47,7 @@ const { values, positionals } = parseArgs({
     out: { type: "string" },
     keep: { type: "boolean", default: false },
     list: { type: "boolean", default: false },
+    replay: { type: "string" },
   },
 });
 
@@ -63,15 +68,18 @@ if (values.list) {
   process.exit(0);
 }
 
-const spec = normalizeModel(values.model ?? process.env.EVAL_MODEL ?? "claude-sonnet-5");
-const apiKey =
-  process.env.PROVIDER_API_KEY ||
-  process.env.ANTHROPIC_API_KEY ||
-  process.env.OPENAI_API_KEY ||
-  process.env.GOOGLE_API_KEY ||
-  process.env.OPENROUTER_API_KEY ||
-  undefined;
-const baseUrl = values["base-url"] ?? process.env.EVAL_BASE_URL;
+if (values.replay !== undefined && !isReplayKind(values.replay)) {
+  console.error("--replay must be `reference` or `negative`");
+  process.exit(2);
+}
+const choice: ModelChoice = isReplayKind(values.replay)
+  ? { replay: values.replay }
+  : {
+      model: values.model ?? process.env.EVAL_MODEL ?? DEFAULT_EVAL_MODEL,
+      baseUrl: values["base-url"] ?? process.env.EVAL_BASE_URL,
+    };
+const label = modelLabel(choice);
+const modelSpec = "replay" in choice ? undefined : label;
 const trials = Math.floor(positiveNumber("trials", values.trials) ?? 1);
 const maxCostUsd = positiveNumber("max-cost-usd", values["max-cost-usd"]);
 const maxRuntimeMinutes = positiveNumber("max-runtime-minutes", values["max-runtime-minutes"]);
@@ -81,26 +89,25 @@ if (minPassRate !== undefined && !(minPassRate >= 0 && minPassRate <= 1)) {
   throw new Error("--min-pass-rate must be between 0 and 1");
 }
 
-const makeModel = () => createModel({ provider: spec.provider, model: spec.name, apiKey, baseUrl });
 try {
-  makeModel();
+  modelFor(choice, cases[0]!);
 } catch (err) {
   console.error(
-    `Cannot create ${spec.full}: ${err instanceof Error ? err.message : String(err)}\n` +
+    `Cannot create ${label}: ${err instanceof Error ? err.message : String(err)}\n` +
       "Set PROVIDER_API_KEY (or the provider's own credentials); see docs/providers.md.",
   );
   process.exit(2);
 }
 
-console.log(`Evaluating ${spec.full} on ${cases.length} case(s) × ${trials} trial(s)\n`);
+console.log(`Evaluating ${label} on ${cases.length} case(s) × ${trials} trial(s)\n`);
 
 const runs: CaseReport[] = [];
 for (const c of cases) {
   for (let trial = 1; trial <= trials; trial++) {
     // A fresh model instance per run: no client-side state carries over.
-    const report = await runCase(c, makeModel(), {
-      modelSpec: spec.full,
-      budget: maxCostUsd ? { model: spec.full, maxCostUsd } : undefined,
+    const report = await runCase(c, modelFor(choice, c), {
+      modelSpec,
+      budget: maxCostUsd && modelSpec ? { model: modelSpec, maxCostUsd } : undefined,
       maxRuntimeMs: maxRuntimeMinutes ? maxRuntimeMinutes * 60_000 : undefined,
       keepWorkspace: values.keep,
     });
@@ -116,7 +123,10 @@ for (const c of cases) {
   }
 }
 
-const summary = summarize(spec.full, trials, cases, runs);
+// Tracing callbacks (LangSmith, when enabled) are sent in the background: flush before exit.
+await awaitAllCallbacks();
+
+const summary = summarize(label, trials, cases, runs);
 const markdown = renderMarkdown(summary);
 console.log(`\n${markdown}`);
 

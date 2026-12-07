@@ -13,6 +13,8 @@
     "verify": "bun run scripts/dev/verify.ts",
     "checklist": "bun run scripts/dev/checklist.ts",
     "eval": "bun run evals/run.ts",
+    "eval:promptfoo": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 npx --yes promptfoo@0.127.0 eval -c evals/promptfoo/promptfooconfig.yaml --no-cache",
+    "eval:promptfoo:replay": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 npx --yes promptfoo@0.127.0 eval -c evals/promptfoo/promptfooconfig.replay.yaml --no-cache",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\""
   },

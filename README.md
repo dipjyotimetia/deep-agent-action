@@ -361,7 +361,7 @@ Ready-to-copy workflows live in [`examples/`](examples/):
 PROVIDER_API_KEY=… bun run eval --model claude-sonnet-5 --trials 3
 ```
 
-Every case also carries a correct and a wrong scripted trajectory, replayed offline in `bun test`, so a grader that cannot tell them apart fails CI.
+Every case also carries a correct and a wrong scripted trajectory, replayed offline in `bun test`, so a grader that cannot tell them apart fails CI. The same cases run under [promptfoo](evals/README.md#with-promptfoo) (`bun run eval:promptfoo`) for side-by-side model comparison and model-graded checks, and can be traced in LangSmith.
 
 ## Troubleshooting
 
