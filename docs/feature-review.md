@@ -18,6 +18,13 @@ A point-in-time audit of the action's feature surface against best practices for
 - **Auditability.** Every run emits `result_json`, a job summary, and a retained `deep-agent-run.json` artifact recording the plan, every tool call (including blocked ones and why), files changed, tokens, and cost.
 - **Honest docs.** Documented inputs map to real execution behavior; inert bridge-mode inputs are not exposed.
 
+## Recent versatility additions
+
+- **Ready-made `task` presets** (`fix-ci`, `changelog`, `docs`, `maintenance`, `security-audit`) with default instructions and system-prompt suffixes.
+- **`workflow_run` CI auto-fix** that downloads failed job logs, refuses fork heads, and always approval-gates landing.
+- **Discrete structured outputs** (`mode`, `task`, `summary`, `files_changed*`, token/cost fields, `findings_json`) for downstream workflow steps.
+- **`fallback_model`** for primary model construction failures.
+
 ## Gaps closed by this review
 
 | Gap                                                                                                                                 | Fix                                                                                                                                                                                           |

@@ -49,6 +49,45 @@ describe("detectMode", () => {
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
   });
 
+  test("schedule with a task preset runs without a prompt", () => {
+    const ctx = makeContext({ eventName: "schedule", triggerText: undefined });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "maintenance" })).toBe("agent");
+  });
+
+  test("schedule without prompt or task is a no-op", () => {
+    const ctx = makeContext({ eventName: "schedule", triggerText: undefined });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+
+  test("workflow_run completed failure with task=fix-ci runs", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "failure",
+      triggerText: undefined,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "fix-ci" })).toBe("agent");
+  });
+
+  test("workflow_run success is a no-op even with a task", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "success",
+      triggerText: undefined,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase, task: "fix-ci" })).toBe("noop");
+  });
+
+  test("workflow_run failure without prompt/task is a no-op", () => {
+    const ctx = makeContext({
+      eventName: "workflow_run",
+      eventAction: "completed",
+      workflowRunConclusion: "failure",
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+
   test("labeled issue with the matching auto_run_label runs the agent without the phrase", () => {
     const ctx = makeContext({
       eventName: "issues",

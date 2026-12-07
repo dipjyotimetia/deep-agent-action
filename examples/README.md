@@ -8,6 +8,10 @@ The only secret you must add for the default model is `PROVIDER_API_KEY`; provid
 |---|---|
 | [`agent.yml`](agent.yml) | Production coding-agent starter: approval-gated landing, scoped shell commands, protected control-plane paths, and manual dispatch. |
 | [`review.yml`](review.yml) | Production read-only code review on pull requests (`@agent review`) with bounded runtime and token use. |
+| [`fix-ci.yml`](fix-ci.yml) | `workflow_run` automation with `task: fix-ci` — fetch failed job logs and open an approval-gated fix. |
+| [`changelog.yml`](changelog.yml) | Ready-made `task: changelog` on schedule / `workflow_dispatch`, with structured step outputs. |
+| [`docs-update.yml`](docs-update.yml) | Ready-made `task: docs` for keeping README/docs aligned with the code. |
+| [`scheduled-maintenance.yml`](scheduled-maintenance.yml) | Unattended `task: maintenance` on a cron schedule (dependency/hygiene PRs). |
 | [`approval-gate.yml`](approval-gate.yml) | Require human approval before changes land (draft PR / proposed branch). |
 | [`multi-provider.yml`](multi-provider.yml) | OpenAI, OpenRouter, OpenAI-compatible, Bedrock, and Vertex AI variants. |
 | [`mcp-tools.yml`](mcp-tools.yml) | Approval-gated MCP setup with sandboxed servers, protected paths, and explicit cost/runtime limits. |

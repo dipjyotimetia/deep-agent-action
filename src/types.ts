@@ -4,7 +4,13 @@
 
 /** GitHub events this action understands. */
 export type SupportedEventName =
-  "issue_comment" | "pull_request_review_comment" | "issues" | "pull_request" | "workflow_dispatch";
+  | "issue_comment"
+  | "pull_request_review_comment"
+  | "issues"
+  | "pull_request"
+  | "workflow_dispatch"
+  | "schedule"
+  | "workflow_run";
 
 /**
  * Execution mode resolved from the event:
@@ -42,6 +48,11 @@ export interface GitHubContext {
   eventLabel?: string;
   /** The user just assigned by this specific `assigned` event, if any. */
   eventAssignee?: string;
+  /**
+   * For `workflow_run` events: the conclusion of the observed run
+   * (`success` / `failure` / …).
+   */
+  workflowRunConclusion?: string;
   /** Raw event payload for anything not normalized above. */
   payload: unknown;
 }
@@ -51,10 +62,26 @@ export interface Config {
   triggerPhrase: string;
   /** Explicit prompt for workflow_dispatch (bypasses the phrase). */
   prompt?: string;
+  /**
+   * Ready-made task preset (`fix-ci`, `changelog`, `docs`, `maintenance`,
+   * `security-audit`). Supplies a default instruction and system-prompt suffix.
+   */
+  task?: import("./modes/tasks.js").TaskPreset;
   /** Provider-prefixed model id, e.g. "anthropic:claude-sonnet-5". */
   model: string;
+  /**
+   * Optional fallback provider-prefixed model used when the primary model
+   * cannot be constructed (missing package behavior, bad id, etc.).
+   */
+  fallbackModel?: string;
   /** Base URL for the `openai-compatible` provider (Groq, xAI, DeepSeek, Ollama, vLLM, …). */
   baseUrl?: string;
+  /**
+   * When true, bot actors may trigger `schedule` / `workflow_run` automation
+   * runs. Same-repo `workflow_run` failures with a task/prompt already allow
+   * bots so CI-fix workflows are usable; this flag extends that to other cases.
+   */
+  allowAutomationActors: boolean;
   allowedPermissions: string[];
   allowedCommands: string[];
   deniedCommands: string[];
@@ -160,6 +187,10 @@ export interface RunRecord {
   prUrl?: string;
   branch?: string;
   summary?: string;
+  /** Ready-made task id when a preset drove the run. */
+  task?: string;
+  /** Review findings when mode is review (also exposed as findings_json). */
+  findings?: import("./github/review.js").ReviewFinding[];
   error?: string;
   tokens?: TokenUsage;
   costUsd?: number;

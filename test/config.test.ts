@@ -127,6 +127,40 @@ describe("loadConfig recursion limit", () => {
   });
 });
 
+describe("loadConfig task and fallback model", () => {
+  test("parses a ready-made task and normalizes the fallback model", () => {
+    delete process.env.INPUT_TASK;
+    delete process.env.INPUT_FALLBACK_MODEL;
+    delete process.env.INPUT_ALLOW_AUTOMATION_ACTORS;
+    expect(loadConfig().task).toBeUndefined();
+    expect(loadConfig().fallbackModel).toBeUndefined();
+    expect(loadConfig().allowAutomationActors).toBe(false);
+
+    process.env.INPUT_TASK = "changelog";
+    process.env.INPUT_FALLBACK_MODEL = "openai:gpt-4o-mini";
+    process.env.INPUT_ALLOW_AUTOMATION_ACTORS = "true";
+    try {
+      const config = loadConfig();
+      expect(config.task?.id).toBe("changelog");
+      expect(config.fallbackModel).toBe("openai:gpt-4o-mini");
+      expect(config.allowAutomationActors).toBe(true);
+    } finally {
+      delete process.env.INPUT_TASK;
+      delete process.env.INPUT_FALLBACK_MODEL;
+      delete process.env.INPUT_ALLOW_AUTOMATION_ACTORS;
+    }
+  });
+
+  test("rejects an unknown task id", () => {
+    process.env.INPUT_TASK = "not-a-real-task";
+    try {
+      expect(() => loadConfig()).toThrow(/Unknown task/);
+    } finally {
+      delete process.env.INPUT_TASK;
+    }
+  });
+});
+
 describe("loadConfig v2 landing defaults", () => {
   test("approval-gates landing and keeps the immutable protected-path floor", () => {
     delete process.env.INPUT_REQUIRE_PUSH_APPROVAL;

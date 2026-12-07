@@ -11,7 +11,14 @@ inputs:
     required: false
     default: "@agent"
   prompt:
-    description: "Explicit instruction for workflow_dispatch runs (bypasses the trigger phrase)."
+    description: "Explicit instruction for workflow_dispatch / schedule / workflow_run runs (bypasses the trigger phrase)."
+    required: false
+  task:
+    description: >-
+      Ready-made task preset that supplies a default instruction and system-prompt guidance:
+      fix-ci, changelog, docs, maintenance, security-audit. An explicit prompt overrides the
+      default instruction; the task's system guidance still applies. Use with schedule,
+      workflow_dispatch, or workflow_run.
     required: false
   model:
     description: >-
@@ -21,9 +28,20 @@ inputs:
       'bedrock:anthropic.claude-3-5-sonnet-20241022-v2:0', 'openai-compatible:llama-3.1-70b'.
     required: false
     default: "claude-sonnet-5"
+  fallback_model:
+    description: >-
+      Optional provider-prefixed model used when the primary model fails to initialize
+      (for example a bad id or provider client error at construction time).
+    required: false
   base_url:
     description: "Endpoint URL for the 'openai-compatible' provider (Groq, xAI, DeepSeek, Together, Ollama, vLLM, …)."
     required: false
+  allow_automation_actors:
+    description: >-
+      Allow bot actors (e.g. github-actions[bot]) to trigger schedule/dispatch automation.
+      Same-repo workflow_run CI-fix runs already allow bots and force approval-gated landing.
+    required: false
+    default: "false"
   mcp_config:
     description: 'MCP servers JSON: { "mcpServers": { name: { command, args, env } | { url } } }. Tools are exposed to the agent. With the Docker sandbox on, stdio servers run in containers too.'
     required: false
@@ -207,12 +225,42 @@ outputs:
   status:
     description: "Run outcome: success | skipped | refused | failed."
     value: ${{ steps.agent.outputs.status }}
+  mode:
+    description: "Resolved execution mode: agent | review | noop."
+    value: ${{ steps.agent.outputs.mode }}
+  task:
+    description: "Ready-made task id when a preset drove the run (fix-ci, changelog, docs, maintenance, security-audit)."
+    value: ${{ steps.agent.outputs.task }}
   pr_url:
     description: "URL of the opened pull request, if any."
     value: ${{ steps.agent.outputs.pr_url }}
   branch:
     description: "Branch the agent pushed to, if any."
     value: ${{ steps.agent.outputs.branch }}
+  summary:
+    description: "Short human-readable summary of the run outcome."
+    value: ${{ steps.agent.outputs.summary }}
+  files_changed:
+    description: "Newline-separated list of files changed by the agent."
+    value: ${{ steps.agent.outputs.files_changed }}
+  files_changed_count:
+    description: "Number of files changed by the agent."
+    value: ${{ steps.agent.outputs.files_changed_count }}
+  cost_usd:
+    description: "Estimated USD cost when the model price is known; empty otherwise."
+    value: ${{ steps.agent.outputs.cost_usd }}
+  tokens_input:
+    description: "Billed input token count when reported by the provider."
+    value: ${{ steps.agent.outputs.tokens_input }}
+  tokens_output:
+    description: "Billed output token count when reported by the provider."
+    value: ${{ steps.agent.outputs.tokens_output }}
+  findings_count:
+    description: "Number of review findings when mode is review; 0 otherwise."
+    value: ${{ steps.agent.outputs.findings_count }}
+  findings_json:
+    description: "JSON array of review findings (path, line, body, optional severity/suggestion)."
+    value: ${{ steps.agent.outputs.findings_json }}
   budget_stopped:
     description: "'true' when the run was stopped early by a cost/token budget cap (partial work opened for review)."
     value: ${{ steps.agent.outputs.budget_stopped }}
@@ -261,8 +309,11 @@ runs:
         DEEP_AGENT_INVOCATION_ID: ${{ steps.audit.outputs.audit_id }}
         INPUT_TRIGGER_PHRASE: ${{ inputs.trigger_phrase }}
         INPUT_PROMPT: ${{ inputs.prompt }}
+        INPUT_TASK: ${{ inputs.task }}
         INPUT_MODEL: ${{ inputs.model }}
+        INPUT_FALLBACK_MODEL: ${{ inputs.fallback_model }}
         INPUT_BASE_URL: ${{ inputs.base_url }}
+        INPUT_ALLOW_AUTOMATION_ACTORS: ${{ inputs.allow_automation_actors }}
         INPUT_MCP_CONFIG: ${{ inputs.mcp_config }}
         INPUT_HARNESS_PROFILE: ${{ inputs.harness_profile }}
         INPUT_FILESYSTEM_PERMISSIONS: ${{ inputs.filesystem_permissions }}

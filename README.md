@@ -51,7 +51,9 @@ Project page: [Deep Agent Action](https://dipjyoti.dev/projects/deep-agent-actio
 - 💬 **`@agent` triggers** — works from issue comments, PR comments, PR review comments, new issues, and new PRs. Manual runs via `workflow_dispatch` too.
 - 🔌 **8 model providers** — Anthropic, OpenAI, Azure, Google Gemini, OpenRouter, OpenAI-compatible (Groq, xAI, DeepSeek, Together, Ollama, vLLM, …), AWS Bedrock, GCP Vertex AI.
 - 🔍 **Code review mode** — `@agent review` reads the PR diff and posts inline review comments. `@agent review and fix` also applies clean single-line suggestions directly and lands them as a commit.
-- 🏷️ **Label/assignee triggers** — `auto_run_label` / `auto_run_assignee` run the agent without a trigger-phrase match; combine with `on: schedule` + `prompt` for unattended maintenance runs (see [`examples/scheduled-maintenance.yml`](examples/scheduled-maintenance.yml)).
+- 🏷️ **Label/assignee triggers** — `auto_run_label` / `auto_run_assignee` run the agent without a trigger-phrase match; combine with `on: schedule` + `task`/`prompt` for unattended runs (see [`examples/scheduled-maintenance.yml`](examples/scheduled-maintenance.yml)).
+- 🧰 **Ready-made tasks** — `task: fix-ci | changelog | docs | maintenance | security-audit` supplies a default instruction and system guidance for common workflows.
+- 🩹 **CI auto-fix** — listen to `workflow_run` failures, download job logs, and open an approval-gated fix (see [`examples/fix-ci.yml`](examples/fix-ci.yml)).
 - 🔁 **Issue/PR continuity** — a follow-up mention on the same issue reuses the same branch and PR instead of opening a new one each time. A plain `@agent continue` (or `resume`) picks up an incomplete plan where it left off.
 - ✅ **Verified commits** — optional `verified_commits: true` lands changes via the GitHub App's `createCommitOnBranch` mutation so they show as "Verified".
 - 🧭 **Issue-triage lifecycle** (opt-in) — `enable_triage: true` uses visible labels to request reproduction details, re-triage new evidence, and propose a draft fix. External contributors receive safe labels/comments only; a permitted maintainer approves any coding run with `triage: run`.
@@ -180,12 +182,14 @@ The agent only acts when it is both **triggered** (a mention or explicit prompt)
 
 ## Usage modes
 
-| You want to…       | Where                            | Comment                                                        |
-| ------------------ | -------------------------------- | -------------------------------------------------------------- |
-| Implement a change | An **issue**                     | `@agent implement X` → opens a PR                              |
-| Fix / extend a PR  | A **pull request**               | `@agent address the review feedback` → pushes to the PR branch |
-| Get a code review  | A **pull request**               | `@agent review` → posts inline comments                        |
-| Run unattended     | **Actions tab** → _Run workflow_ | provide a `prompt` input (no mention needed)                   |
+| You want to…          | Where                            | Comment                                                                 |
+| --------------------- | -------------------------------- | ----------------------------------------------------------------------- |
+| Implement a change    | An **issue**                     | `@agent implement X` → opens a PR                                       |
+| Fix / extend a PR     | A **pull request**               | `@agent address the review feedback` → pushes to the PR branch          |
+| Get a code review     | A **pull request**               | `@agent review` → posts inline comments                                 |
+| Fix a failed CI run   | `workflow_run` (completed)       | `task: fix-ci` → approval-gated fix from failed job logs                |
+| Update changelog/docs | `schedule` / `workflow_dispatch` | `task: changelog` or `task: docs` (optional `prompt` override)          |
+| Run unattended        | **Actions tab** → _Run workflow_ | provide a `prompt` and/or `task` (no mention needed)                    |
 
 The agent enters **review mode** automatically when the instruction starts with `review` on a pull request; otherwise it implements. Review mode can read and search the checkout but has no shell or repository-edit tool. Its JSON handoff is written to isolated temporary storage outside the repository. When suggestions are applied, only non-symlink regular files from GitHub's changed-file list are eligible; unsafe findings remain comments.
 
@@ -213,9 +217,12 @@ All inputs are optional.
 | Input                          | Description                                                                                                                                                                                                                 | Default                 |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `trigger_phrase`               | Phrase that triggers the agent in issue/PR/comment bodies.                                                                                                                                                                  | `@agent`                |
-| `prompt`                       | Explicit instruction (e.g. for `workflow_dispatch`); bypasses the trigger phrase.                                                                                                                                           | —                       |
+| `prompt`                       | Explicit instruction (e.g. for `workflow_dispatch` / `schedule` / `workflow_run`); bypasses the trigger phrase.                                                                                                              | —                       |
+| `task`                         | Ready-made preset: `fix-ci`, `changelog`, `docs`, `maintenance`, `security-audit`. Supplies a default instruction + system guidance; `prompt` overrides the instruction text.                                                | —                       |
 | `model`                        | Model id, optionally provider-prefixed. See [Models & providers](#models--providers).                                                                                                                                       | `claude-sonnet-5`       |
+| `fallback_model`               | Provider-prefixed model used when the primary model fails to initialize.                                                                                                                                                    | —                       |
 | `base_url`                     | Endpoint URL for the `openai-compatible` provider.                                                                                                                                                                          | —                       |
+| `allow_automation_actors`      | Allow bot actors on schedule/dispatch automation. Same-repo `workflow_run` CI-fix already allows bots and forces approval-gated landing.                                                                                   | `false`                 |
 | `mcp_config`                   | MCP servers JSON: `{ "mcpServers": { name: { command, args, env } \| { url } } }`.                                                                                                                                          | —                       |
 | `harness_profile`              | Strict deepagents harness-profile JSON (`systemPromptSuffix`, tool overrides, excluded tools/middleware, or general-purpose subagent settings).                                                                             | —                       |
 | `filesystem_permissions`       | Strict deepagents filesystem-rule JSON with `operations`, absolute glob `paths`, and optional `mode`. Built-in filesystem writes to `.deepagents/` stay denied.                                                             | —                       |
@@ -262,16 +269,26 @@ All inputs are optional.
 
 ## Outputs
 
-| Output           | Description                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `status`         | Run outcome: `success` \| `skipped` \| `refused` \| `failed`.                                               |
-| `pr_url`         | URL of the opened pull request (or compare link), if any.                                                   |
-| `branch`         | Branch the agent pushed to, if any.                                                                         |
-| `budget_stopped` | `true` when a cost/token cap stopped the run early (partial work opened for review).                        |
-| `timed_out`      | `true` when `max_runtime_minutes` stopped the run early (partial work opened for review).                   |
-| `stalled`        | `true` when a no-progress loop or recursion ceiling stopped the run early (partial work opened for review). |
-| `audit_artifact` | Invocation-unique name of the uploaded audit-record artifact.                                               |
-| `result_json`    | Machine-readable run record (plan, files changed, tokens, cost, outcome).                                   |
+| Output                 | Description                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `status`               | Run outcome: `success` \| `skipped` \| `refused` \| `failed`.                                               |
+| `mode`                 | Resolved mode: `agent` \| `review` \| `noop`.                                                               |
+| `task`                 | Ready-made task id when a preset drove the run.                                                             |
+| `pr_url`               | URL of the opened pull request (or compare link), if any.                                                   |
+| `branch`               | Branch the agent pushed to, if any.                                                                         |
+| `summary`              | Short human-readable outcome summary.                                                                       |
+| `files_changed`        | Newline-separated list of changed files.                                                                    |
+| `files_changed_count`  | Number of changed files.                                                                                    |
+| `cost_usd`             | Estimated USD cost when priced; empty otherwise.                                                            |
+| `tokens_input`         | Billed input tokens when reported.                                                                          |
+| `tokens_output`        | Billed output tokens when reported.                                                                         |
+| `findings_count`       | Review findings count (`0` outside review mode).                                                            |
+| `findings_json`        | JSON array of review findings.                                                                              |
+| `budget_stopped`       | `true` when a cost/token cap stopped the run early (partial work opened for review).                        |
+| `timed_out`            | `true` when `max_runtime_minutes` stopped the run early (partial work opened for review).                   |
+| `stalled`              | `true` when a no-progress loop or recursion ceiling stopped the run early (partial work opened for review). |
+| `audit_artifact`       | Invocation-unique name of the uploaded audit-record artifact.                                               |
+| `result_json`          | Full machine-readable run record (plan, files changed, tokens, cost, outcome).                              |
 
 Every run also writes a job summary and uploads an invocation-scoped `deep-agent-run-<uuid>` artifact as an audit record. Its exact name is exposed through the `audit_artifact` output, so parallel jobs, matrix jobs, and repeated action steps cannot replace each other's records.
 
@@ -318,12 +335,15 @@ Ready-to-copy workflows live in [`examples/`](examples/):
 | ----------------------------------------------------------------- | -------------------------------------------------------------------- |
 | [`agent.yml`](examples/agent.yml)                                 | The all-in-one starting point.                                       |
 | [`review.yml`](examples/review.yml)                               | Code-review-only setup for pull requests.                            |
+| [`fix-ci.yml`](examples/fix-ci.yml)                             | Auto-fix failed CI via `workflow_run` + `task: fix-ci`.              |
+| [`changelog.yml`](examples/changelog.yml)                         | Ready-made changelog generation on schedule/dispatch.                |
+| [`docs-update.yml`](examples/docs-update.yml)                     | Ready-made docs refresh on schedule/dispatch.                        |
 | [`approval-gate.yml`](examples/approval-gate.yml)                 | Require human approval before changes land.                          |
 | [`multi-provider.yml`](examples/multi-provider.yml)               | OpenAI, Bedrock, Vertex, OpenRouter, and OpenAI-compatible variants. |
 | [`mcp-tools.yml`](examples/mcp-tools.yml)                         | Extend the agent with MCP servers.                                   |
 | [`github-app.yml`](examples/github-app.yml)                       | Use a GitHub App so the agent's PRs trigger your CI.                 |
 | [`issue-automation.yml`](examples/issue-automation.yml)           | Turn issue comments/labels into PRs.                                 |
-| [`scheduled-maintenance.yml`](examples/scheduled-maintenance.yml) | Unattended `schedule`-triggered runs (e.g. dependency upgrades).     |
+| [`scheduled-maintenance.yml`](examples/scheduled-maintenance.yml) | Unattended `task: maintenance` on a cron schedule.                   |
 
 ## Troubleshooting
 
