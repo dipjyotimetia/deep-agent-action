@@ -311,7 +311,7 @@ runs:
     - name: Run Deep Agent
       id: agent
       shell: bash
-      run: bun run "${{ github.action_path }}/src/index.ts"
+      run: bun run "$GITHUB_ACTION_PATH/src/index.ts"
       env:
         DEEP_AGENT_AUDIT_PATH: ${{ steps.audit.outputs.audit_path }}
         DEEP_AGENT_INVOCATION_ID: ${{ steps.audit.outputs.audit_id }}

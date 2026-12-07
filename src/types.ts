@@ -186,7 +186,7 @@ export interface RunRecord {
   mode: Mode;
   model: string;
   instruction?: string;
-  plan: { content: string; status: string }[];
+  plan: import("langchain").Todo[];
   toolCalls: ToolCallRecord[];
   filesChanged: string[];
   prUrl?: string;

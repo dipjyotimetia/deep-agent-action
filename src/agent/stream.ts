@@ -1,16 +1,25 @@
 import { isAIMessage, isBaseMessage } from "@langchain/core/messages";
 import type { BaseMessage, MessageContent } from "@langchain/core/messages";
+import type { RunnableConfig } from "@langchain/core/runnables";
+import type { Todo } from "langchain";
 import type { StopReason, TokenUsage } from "../types.js";
 import { BudgetMeter } from "./budget.js";
 import type { BudgetLimits } from "./cost.js";
 
-export interface TodoItem {
-  content: string;
-  status: string;
+/** Statuses the harness's `write_todos` tool accepts (langchain's `Todo["status"]`). */
+export const TODO_STATUSES = [
+  "pending",
+  "in_progress",
+  "completed",
+] as const satisfies readonly Todo["status"][];
+
+/** Narrow untrusted input (stream state, stored memory) to a harness todo status. */
+export function isTodoStatus(value: unknown): value is Todo["status"] {
+  return (TODO_STATUSES as readonly unknown[]).includes(value);
 }
 
 export interface StreamResult {
-  todos: TodoItem[];
+  todos: Todo[];
   summary: string;
   tokens: TokenUsage;
   /** Set when the run was aborted early by a budget, runtime, or loop ceiling. */
@@ -31,6 +40,24 @@ export interface StreamActivity {
   namespace: string[];
   /** Provider/tool-call id used to distinguish repeated calls in one namespace. */
   id?: string;
+}
+
+/** The options `runAgentStream` passes to the graph's `stream`. */
+export type AgentStreamOptions = Partial<RunnableConfig> & {
+  streamMode: "values";
+  subgraphs: true;
+};
+
+/**
+ * The slice of a compiled agent graph that `runAgentStream` drives. Method
+ * syntax keeps the harness's own (version-specific) stream overloads
+ * assignable; the result is consumed only through `for await`.
+ */
+export interface StreamableAgent<Input> {
+  stream(
+    input: Input,
+    options: AgentStreamOptions,
+  ): AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
 }
 
 /** Budget ceiling for a run, plus the model used to price tokens. */
@@ -57,13 +84,13 @@ function extractState(item: unknown): { namespace: unknown[]; state: unknown } {
   return { namespace: [], state: item };
 }
 
-function mapTodos(raw: unknown): TodoItem[] {
+function mapTodos(raw: unknown): Todo[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((t: unknown) => {
     const r = (t ?? {}) as { content?: unknown; status?: unknown };
     return {
       content: String(r.content ?? ""),
-      status: String(r.status ?? "pending"),
+      status: isTodoStatus(r.status) ? r.status : "pending",
     };
   });
 }
@@ -150,18 +177,12 @@ function isRecursionLimitError(err: unknown): boolean {
  * `messages`). Progress is mirrored through `onProgress`, debounced by
  * `debounceMs` and only when the plan changes; a final mirror always runs.
  */
-export async function runAgentStream(
-  // The DeepAgent harness types its stream input as a complex, version-specific
-  // state type; keep the call site assignable across versions. The result is
-  // narrowed to an async iterable since we only `for await` over it.
-  agent: {
-    // Harness stream state is version-specific; `any` kept assignable across releases.
-    stream: (input: any, options?: any) => AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
-  },
-  input: unknown,
+export async function runAgentStream<Input>(
+  agent: StreamableAgent<Input>,
+  input: Input,
   options: {
     threadId: string;
-    onProgress?: (todos: TodoItem[]) => Promise<void> | void;
+    onProgress?: (todos: Todo[]) => Promise<void> | void;
     onActivity?: (activity: StreamActivity) => Promise<void> | void;
     debounceMs: number;
     /** When set, meter token spend and abort the run if a ceiling is crossed. */
@@ -174,7 +195,7 @@ export async function runAgentStream(
     maxRepeatedToolCalls?: number;
   },
 ): Promise<StreamResult> {
-  let todos: TodoItem[] = [];
+  let todos: Todo[] = [];
   let todosKey = "";
   let finalMessages: BaseMessage[] = [];
   let lastMirrorKey = "";

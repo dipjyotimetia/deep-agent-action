@@ -12,7 +12,11 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { buildAgent, type BuildAgentOptions } from "../src/agent/createAgent.js";
+import {
+  buildAgent,
+  type BuildAgentOptions,
+  type ImplementAgentOptions,
+} from "../src/agent/createAgent.js";
 import { LocalShellRunner } from "../src/agent/shellExec.js";
 import { runAgentStream } from "../src/agent/stream.js";
 import { DEFAULT_ALLOWED_COMMANDS, DEFAULT_DENIED_COMMANDS } from "../src/config.js";
@@ -60,7 +64,7 @@ function implement(root: string, script: ScriptStep[], extra: Partial<BuildAgent
     ...common(root, model),
     mode: "implement",
     ...extra,
-  } as BuildAgentOptions);
+  } as ImplementAgentOptions);
   return { model, agent };
 }
 

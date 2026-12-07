@@ -16,12 +16,12 @@ export function isPermitted(permission: string | undefined, allowed: string[]): 
 
 /**
  * Check whether `username` has one of the allowed permission levels on the repo.
- * Returns a refusal reason string when not permitted, otherwise null.
+ * A refusal always carries a reason to post; `permission` is absent when the lookup failed.
  */
 export async function checkActorPermission(
   octokit: Octokit,
   params: { owner: string; repo: string; username: string; allowed: string[] },
-): Promise<{ ok: boolean; permission?: string; reason?: string }> {
+): Promise<{ ok: true; permission: string } | { ok: false; permission?: string; reason: string }> {
   try {
     const res = await octokit.rest.repos.getCollaboratorPermissionLevel({
       owner: params.owner,

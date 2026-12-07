@@ -44,7 +44,7 @@ export function untrustedInputReason(ctx: GitHubContext): string | undefined {
 export function forkRunAllowed(
   ctx: GitHubContext,
   forkAllowLabel: string | undefined,
-): { allowed: boolean; reason?: string } {
+): { allowed: true } | { allowed: false; reason: string } {
   const fork = isForkPr(ctx);
 
   if (fork === false) return { allowed: true };

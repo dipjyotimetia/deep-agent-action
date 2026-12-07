@@ -30,6 +30,7 @@ jobs:
   # as an output the live jobs gate on.
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       has_key: ${{ steps.check.outputs.has_key }}
     steps:
@@ -50,9 +51,11 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -85,7 +88,9 @@ jobs:
           path: ./artifact
 
       - name: Validate audit artifact
-        run: EXPECT_STATUS=success bun run scripts/e2e/assert-result.ts "./artifact/${{ steps.agent.outputs.audit_artifact }}.json"
+        env:
+          AUDIT_ARTIFACT: ${{ steps.agent.outputs.audit_artifact }}
+        run: EXPECT_STATUS=success bun run scripts/e2e/assert-result.ts "./artifact/${AUDIT_ARTIFACT}.json"
 
       - name: Cleanup (close PR + delete branch)
         if: always() && steps.agent.outputs.pr_url != ''
@@ -101,9 +106,11 @@ jobs:
     needs: [preflight, implement]
     if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -151,9 +158,11 @@ jobs:
     needs: [preflight, approval-gate]
     if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -201,9 +210,11 @@ jobs:
     needs: [preflight, budget-cap]
     if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2

@@ -7,12 +7,13 @@ import {
   type BuildAgentOptions,
 } from "../agent/createAgent.js";
 import { estimateCostUsd } from "../agent/cost.js";
+import type { Todo } from "langchain";
 import {
   runAgentStream,
   type BudgetOptions,
   type StreamActivity,
   type StreamResult,
-  type TodoItem,
+  type StreamableAgent,
 } from "../agent/stream.js";
 import type { RepoConfig } from "../config/repoConfig.js";
 import type { Octokit } from "../github/client.js";
@@ -150,10 +151,10 @@ function streamOptions(p: FlowParams) {
 }
 
 /** Run the agent and copy its outcome onto the run record. */
-export async function streamIntoRecord(
+export async function streamIntoRecord<Input>(
   p: FlowParams,
-  agent: Parameters<typeof runAgentStream>[0],
-  input: unknown,
+  agent: StreamableAgent<Input>,
+  input: Input,
 ): Promise<StreamResult> {
   const result = await runAgentStream(agent, input, streamOptions(p));
   const { record, config } = p;
@@ -182,7 +183,7 @@ async function mirror(p: FlowParams, state: TrackingState): Promise<void> {
 }
 
 /** Reflect the agent's plan into the tracking comment. */
-function mirrorProgress(p: FlowParams): (todos: TodoItem[]) => Promise<void> {
+function mirrorProgress(p: FlowParams): (todos: Todo[]) => Promise<void> {
   return async (todos) => {
     p.record.plan = todos;
     await mirror(p, { status: "working", instruction: p.instruction, todos, runUrl: p.url });

@@ -201,7 +201,10 @@ describe("dispatch E2E metadata", () => {
     const validate = steps.find((step) => step.name === "Validate audit artifact");
 
     expect(download?.with?.name).toBe("${{ steps.agent.outputs.audit_artifact }}");
-    expect(validate?.run).toContain("${{ steps.agent.outputs.audit_artifact }}.json");
+    // Passed through env, not interpolated into the script (no expressions in `run:`).
+    expect(validate?.env?.AUDIT_ARTIFACT).toBe("${{ steps.agent.outputs.audit_artifact }}");
+    expect(validate?.run).toContain('"./artifact/${AUDIT_ARTIFACT}.json"');
+    expect(validate?.run).not.toContain("${{");
   });
 
   test("exercises protected-path refusal against the shipped action", () => {

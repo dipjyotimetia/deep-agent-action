@@ -4,18 +4,15 @@
  * backend), and fed back as context on the next mention in the same issue/PR.
  */
 
-/** Minimal todo shape stored in memory (mirrors agent/stream.ts's TodoItem). */
-export interface MemoryTodo {
-  content: string;
-  status: string;
-}
+import type { Todo } from "langchain";
+import { isTodoStatus } from "../agent/stream.js";
 
 export interface MemoryTurn {
   instruction: string;
   summary: string;
   prUrl?: string;
   /** Non-completed todos left over when this turn stopped incomplete, for resuming later. */
-  openTodos?: MemoryTodo[];
+  openTodos?: Todo[];
 }
 
 /** Most recent turns kept; older ones are dropped to bound comment growth. */
@@ -49,10 +46,10 @@ export function parseMemory(body: string | undefined): MemoryTurn[] {
         prUrl: typeof t.prUrl === "string" ? t.prUrl : undefined,
         openTodos: Array.isArray(t.openTodos)
           ? t.openTodos.filter(
-              (o: unknown): o is MemoryTodo =>
+              (o: unknown): o is Todo =>
                 !!o &&
-                typeof (o as MemoryTodo).content === "string" &&
-                typeof (o as MemoryTodo).status === "string",
+                typeof (o as { content?: unknown }).content === "string" &&
+                isTodoStatus((o as { status?: unknown }).status),
             )
           : undefined,
       }));
@@ -82,7 +79,7 @@ export function renderMemoryBlock(turns: MemoryTurn[]): string {
 }
 
 /** Non-completed todos, capped so a large plan can't bloat the memory block. */
-function capOpenTodos(todos: MemoryTodo[] | undefined): MemoryTodo[] | undefined {
+function capOpenTodos(todos: Todo[] | undefined): Todo[] | undefined {
   if (!todos) return undefined;
   const open = todos
     .filter((t) => t.status !== "completed")
