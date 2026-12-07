@@ -11,6 +11,20 @@ import type { GitHubContext } from "../types.js";
 /** The webhook event payload, as typed by @actions/github's context. */
 type WebhookPayload = (typeof context)["payload"];
 
+/** Narrow slice of `workflow_run` we read from the Actions payload. */
+interface WorkflowRunSlice {
+  conclusion?: string | null;
+  actor?: { login?: string | null };
+  head_branch?: string | null;
+  head_repository?: { full_name?: string | null } | null;
+  repository?: { full_name?: string | null } | null;
+  pull_requests?: Array<{
+    number?: number;
+    head?: { ref?: string; repo?: { full_name?: string | null } | null } | null;
+    base?: { repo?: { full_name?: string | null } | null } | null;
+  }> | null;
+}
+
 /** Minimal shape of the @actions/github context we consume. Kept narrow for testability. */
 export interface RawContext {
   eventName: string;
@@ -71,21 +85,23 @@ export function parseContext(raw: RawContext): GitHubContext {
   let prHeadRepoFullName = pr?.head?.repo?.full_name;
   let prBaseRepoFullName = pr?.base?.repo?.full_name;
   if (eventName === "workflow_run") {
-    const run = (payload as { workflow_run?: Record<string, any> }).workflow_run;
+    // @actions/github does not ship a typed workflow_run payload; narrow locally.
+    const run = (payload as { workflow_run?: WorkflowRunSlice }).workflow_run;
     workflowRunConclusion = run?.conclusion ?? undefined;
     if (typeof run?.actor?.login === "string" && run.actor.login) actor = run.actor.login;
     const prs = Array.isArray(run?.pull_requests) ? run.pull_requests : [];
-    const firstPr = prs.find((p: { number?: number }) => typeof p?.number === "number");
+    const firstPr = prs.find((p) => typeof p?.number === "number");
     if (firstPr?.number != null) {
       resolvedEntityNumber = firstPr.number;
       resolvedIsPR = true;
       prHeadRef = firstPr.head?.ref ?? run?.head_branch ?? prHeadRef;
-      prHeadRepoFullName = firstPr.head?.repo?.full_name ?? run?.head_repository?.full_name;
-      prBaseRepoFullName = firstPr.base?.repo?.full_name ?? run?.repository?.full_name;
+      prHeadRepoFullName =
+        firstPr.head?.repo?.full_name ?? run?.head_repository?.full_name ?? undefined;
+      prBaseRepoFullName = firstPr.base?.repo?.full_name ?? run?.repository?.full_name ?? undefined;
     } else if (run?.head_branch) {
       prHeadRef = run.head_branch;
-      prHeadRepoFullName = run.head_repository?.full_name;
-      prBaseRepoFullName = run.repository?.full_name;
+      prHeadRepoFullName = run.head_repository?.full_name ?? undefined;
+      prBaseRepoFullName = run.repository?.full_name ?? undefined;
     }
   }
 

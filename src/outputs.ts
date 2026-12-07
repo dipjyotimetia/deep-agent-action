@@ -60,19 +60,17 @@ export async function emitOutputs(record: RunRecord): Promise<void> {
 
 async function writeSummary(record: RunRecord): Promise<void> {
   try {
-    const s = core.summary.addRaw(`## Deep Agent — ${record.status}\n`, true);
+    const s = core.summary.addHeading(`Deep Agent — ${record.status}`, 2);
     if (record.instruction) s.addRaw(`**Request:** ${record.instruction}\n`, true);
     s.addRaw(`**Model:** \`${record.model}\`\n`, true);
     if (record.plan.length) {
-      s.addRaw("**Plan**\n", true);
-      for (const t of record.plan) {
-        s.addRaw(`- ${t.status === "completed" ? "[x]" : "[ ]"} ${t.content}\n`, true);
-      }
+      s.addHeading("Plan", 3);
+      s.addList(record.plan.map((t) => `${t.status === "completed" ? "[x]" : "[ ]"} ${t.content}`));
     }
     if (record.filesChanged.length) {
       s.addRaw(`**Files changed:** ${record.filesChanged.length}\n`, true);
     }
-    if (record.prUrl) s.addRaw(`**Pull request:** ${record.prUrl}\n`, true);
+    if (record.prUrl) s.addLink("Pull request", record.prUrl);
     if (record.tokens && (record.tokens.input || record.tokens.output)) {
       const cost = record.costUsd != null ? ` (~$${record.costUsd.toFixed(4)})` : "";
       s.addRaw(

@@ -35,10 +35,12 @@ export async function resolveToken(params: {
   const { owner, repo, appId, privateKey, githubToken } = params;
 
   if (appId && privateKey) {
+    core.setSecret(privateKey);
     const auth = createAppAuth({ appId, privateKey: normalizePrivateKey(privateKey) });
 
     // 1) App JWT to discover the installation on this repo.
     const appJwt = await auth({ type: "app" });
+    core.setSecret(appJwt.token);
     const appOctokit = makeOctokit(appJwt.token);
     const { data: installation } = await appOctokit.rest.apps.getRepoInstallation({ owner, repo });
 

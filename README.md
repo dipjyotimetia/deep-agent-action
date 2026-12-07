@@ -370,13 +370,16 @@ A few common cases — full guide in [docs/troubleshooting.md](docs/troubleshoot
 - A review run that doesn't return a result now fails instead of posting an empty review.
 - `actions/checkout` credentials are removed for the rest of the job, so later steps that need them must authenticate themselves.
 
-Pin to a ref you trust. `@main` tracks the latest:
+Prefer a semver tag. Pushing `vX.Y.Z` publishes a GitHub Release and moves the
+matching major tag (`v0`, `v1`, …) so you can follow a major line:
 
 ```yaml
-- uses: dipjyotimetia/deep-agent-action@main
+- uses: dipjyotimetia/deep-agent-action@v0   # latest v0.x.y (moving major tag)
+- uses: dipjyotimetia/deep-agent-action@v0.1.0  # exact release
 ```
 
-For reproducible builds, pin to a commit SHA:
+`@main` tracks the tip of development. For fully reproducible builds, pin a
+commit SHA (or a full-length tag SHA):
 
 ```yaml
 - uses: dipjyotimetia/deep-agent-action@<commit-sha>

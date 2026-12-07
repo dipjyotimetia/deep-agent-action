@@ -111,6 +111,7 @@ async function run(): Promise<void> {
   };
 
   // P0-1: route the event.
+  core.startGroup("Route event");
   const modeDetected = detectMode(ctx, {
     triggerPhrase: config.triggerPhrase,
     prompt: config.prompt,
@@ -119,6 +120,9 @@ async function run(): Promise<void> {
     autoRunAssignee: config.autoRunAssignee,
     autoReviewOn: config.autoReviewOn,
   });
+  core.debug(
+    `event=${ctx.eventName} action=${ctx.eventAction ?? ""} modeDetected=${modeDetected} isPR=${ctx.isPR}`,
+  );
   // A new issue with no trigger phrase is otherwise a silent no-op; when
   // enabled, triage gets one shot at classifying it (open a PR, request a
   // review, ask for clarification, add labels) before we give up on it.
@@ -132,6 +136,7 @@ async function run(): Promise<void> {
   ) {
     triageHandoff = await runTriageCheck({ ctx, config });
   }
+  core.endGroup();
 
   if (modeDetected === "noop" && !triageHandoff) {
     core.info("No trigger phrase / prompt for this event; exiting with no side effects.");
@@ -174,6 +179,7 @@ async function run(): Promise<void> {
 
   // P0-12: mint a scoped, short-lived token — reuse triage's if it already
   // minted one (it already ran the same auth checks below for this actor).
+  core.startGroup("Authorize");
   const tokenResult =
     triageHandoff?.tokenResult ??
     (await resolveToken({
@@ -183,6 +189,7 @@ async function run(): Promise<void> {
       privateKey: core.getInput("app_private_key") || process.env.APP_PRIVATE_KEY,
       githubToken: core.getInput("github_token") || process.env.GITHUB_TOKEN,
     }));
+  core.debug(`tokenSource=${tokenResult.source}`);
   const octokit = makeOctokit(tokenResult.token);
 
   await resolvePrRefs(octokit, ctx);
@@ -190,6 +197,7 @@ async function run(): Promise<void> {
   // workflow_run CI-fix: never touch fork heads; always land behind approval.
   if (ctx.eventName === "workflow_run") {
     if (isForkWorkflowRun(ctx)) {
+      core.endGroup();
       await refuse(
         octokit,
         ctx,
@@ -216,6 +224,7 @@ async function run(): Promise<void> {
   // P0-4: fork-PR secret protection (before any agent execution).
   const fork = forkRunAllowed(ctx, config.forkAllowLabel);
   if (!fork.allowed) {
+    core.endGroup();
     await refuse(octokit, ctx, record, fork.reason!);
     return;
   }
@@ -247,15 +256,18 @@ async function run(): Promise<void> {
       } else {
         core.info(`Ignoring non-human actor: ${human.reason}`);
         record.status = "refused";
+        core.endGroup();
         await emitOutputs(record);
         return;
       }
     }
     if (!perm.ok) {
+      core.endGroup();
       await refuse(octokit, ctx, record, perm.reason!);
       return;
     }
   }
+  core.endGroup();
 
   const url = runUrl(ctx);
   const branchSuffix = buildRunBranchSuffix();
@@ -273,6 +285,7 @@ async function run(): Promise<void> {
     renderTrackingBody({ ...state, memory: state.memory ?? priorMemory });
 
   try {
+    core.startGroup("Prepare run");
     // P0-5: acknowledge and find the existing tracking comment. We find (not yet
     // upsert) the comment first so prior thread memory is read before we overwrite
     // it. A triage handoff is guaranteed to have none yet (runTriageCheck only
@@ -324,6 +337,9 @@ async function run(): Promise<void> {
       activeModel = modelFor(activeModelSpec);
       record.model = activeModelSpec;
     }
+    core.debug(`mode=${mode} model=${activeModelSpec} applyFixes=${applyFixes}`);
+    core.endGroup();
+
     const flow = {
       octokit,
       ctx,
@@ -347,8 +363,10 @@ async function run(): Promise<void> {
       artifactDir,
     };
 
+    core.startGroup(mode === "review" ? "Review" : "Implement");
     if (mode === "review") await runReview({ ...flow, applyFixes });
     else await runImplement(flow);
+    core.endGroup();
 
     if (triageHandoff) {
       await finalizeTriageRun({
@@ -360,6 +378,8 @@ async function run(): Promise<void> {
     }
     await emitOutputs(record);
   } catch (err) {
+    // Close any open log group from prepare/implement/review.
+    core.endGroup();
     // P0-11: clean failure with an actionable comment.
     const message = err instanceof Error ? err.message : String(err);
     record.status = "failed";

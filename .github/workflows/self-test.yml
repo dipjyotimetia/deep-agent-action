@@ -1,0 +1,30 @@
+# Exercises the composite action packaging itself (`uses: ./`) without a live
+# model call. DEEP_AGENT_SMOKE constructs every provider client and both agent
+# modes in-process — the same gate CI runs from source, plus Bun install /
+# action.yml wiring that only the composite path covers.
+name: Self-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  composite-smoke:
+    runs-on: ubuntu-latest
+    env:
+      DEEP_AGENT_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Run Deep Agent (smoke via composite)
+        uses: ./
+        with:
+          github_token: ${{ github.token }}

@@ -276,11 +276,14 @@ export function loadConfig(): Config {
 
 /** Resolve the provider API key from input/env. */
 export function resolveProviderApiKey(): string {
-  return inputOrEnv("provider_api_key", [
+  const key = inputOrEnv("provider_api_key", [
     "PROVIDER_API_KEY",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "GOOGLE_API_KEY",
     "OPENROUTER_API_KEY",
   ]);
+  // Mask before any logging / error surfaces can echo env or SDK messages.
+  if (key) core.setSecret(key);
+  return key;
 }

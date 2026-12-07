@@ -152,9 +152,10 @@ function isRecursionLimitError(err: unknown): boolean {
  */
 export async function runAgentStream(
   // The DeepAgent harness types its stream input as a complex, version-specific
-  // state type; `any` here keeps the call site assignable across versions. The
-  // result is narrowed to an async iterable since we only `for await` over it.
+  // state type; keep the call site assignable across versions. The result is
+  // narrowed to an async iterable since we only `for await` over it.
   agent: {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- harness stream state is version-specific
     stream: (input: any, options?: any) => AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
   },
   input: unknown,

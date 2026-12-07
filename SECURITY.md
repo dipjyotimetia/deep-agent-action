@@ -31,7 +31,7 @@ Please review the [security model](docs/security.md) first — several behaviors
 
 ## Supported versions
 
-This project is pre-1.0. Security fixes are applied to the latest `main`. Pin to a commit SHA for reproducible deployments (see [Versioning](README.md#versioning)).
+This project is pre-1.0. Security fixes are applied to the latest `main` and published as semver tags (`vX.Y.Z`) with a moving major tag (`v0`, …). Pin a commit SHA or an exact release tag for reproducible deployments (see [Versioning](README.md#versioning)).
 
 ## Best practices for operators
 

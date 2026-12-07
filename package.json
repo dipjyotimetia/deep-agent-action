@@ -7,10 +7,11 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "node --require ./scripts/eslint-ts5-preload.cjs ./node_modules/eslint/bin/eslint.js .",
     "test": "bun test",
     "smoke": "DEEP_AGENT_SMOKE=1 bun run src/index.ts",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\""
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"eslint.config.js\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"eslint.config.js\""
   },
   "dependencies": {
     "@actions/core": "^3.0.1",
@@ -30,11 +31,16 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@octokit/webhooks-types": "^7.6.1",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "prettier": "^3.10.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "typescript-eslint": "^8.74.0",
+    "typescript5": "npm:typescript@5.9.3"
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.2",
