@@ -232,7 +232,7 @@ export async function landChangesVerified(params: {
         branch: proposed,
         fromSha: baseOid,
       });
-      await createCommitOnBranchMutation(octokit, {
+      const commit = await createCommitOnBranchMutation(octokit, {
         owner: ctx.owner,
         repo: ctx.repo,
         branch: proposed,
@@ -242,11 +242,17 @@ export async function landChangesVerified(params: {
         deletions: changeset.deletions,
       });
       const compare = compareUrl(ctx, ctx.prHeadRef, proposed);
-      return { filesChanged, branch: proposed, prUrl: compare, approvalPending: true };
+      return {
+        filesChanged,
+        branch: proposed,
+        prUrl: compare,
+        approvalPending: true,
+        commitSha: commit.oid,
+      };
     }
     assertDirectPushAllowed(ctx);
     const headOid = await getRefOid(octokit, ctx.owner, ctx.repo, ctx.prHeadRef);
-    await createCommitOnBranchMutation(octokit, {
+    const commit = await createCommitOnBranchMutation(octokit, {
       owner: ctx.owner,
       repo: ctx.repo,
       branch: ctx.prHeadRef,
@@ -255,7 +261,7 @@ export async function landChangesVerified(params: {
       additions: changeset.additions,
       deletions: changeset.deletions,
     });
-    return { filesChanged, branch: ctx.prHeadRef };
+    return { filesChanged, branch: ctx.prHeadRef, commitSha: commit.oid };
   }
 
   // Issue/dispatch: reuse the issue's existing branch when continuing, else
@@ -277,7 +283,7 @@ export async function landChangesVerified(params: {
     });
     branchOid = baseOid;
   }
-  await createCommitOnBranchMutation(octokit, {
+  const commit = await createCommitOnBranchMutation(octokit, {
     owner: ctx.owner,
     repo: ctx.repo,
     branch,
@@ -296,6 +302,7 @@ export async function landChangesVerified(params: {
       branch,
       prUrl: reusedPr.url,
       approvalPending: reusedPr.isDraft,
+      commitSha: commit.oid,
     };
   }
 
@@ -313,5 +320,11 @@ export async function landChangesVerified(params: {
       throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
     });
 
-  return { filesChanged, branch, prUrl: pr.data.html_url, approvalPending: params.requireApproval };
+  return {
+    filesChanged,
+    branch,
+    prUrl: pr.data.html_url,
+    approvalPending: params.requireApproval,
+    commitSha: commit.oid,
+  };
 }

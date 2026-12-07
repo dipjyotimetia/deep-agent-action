@@ -101,12 +101,15 @@ describe("composite action metadata", () => {
     const run = steps.find((step) => step.name === "Run Deep Agent");
 
     expect(metadata.inputs.task).toBeDefined();
+    expect(metadata.inputs.auto_review_on).toBeDefined();
     expect(metadata.inputs.fallback_model).toBeDefined();
     expect(metadata.inputs.allow_automation_actors.default).toBe("false");
     expect(run?.env?.INPUT_TASK).toBe("${{ inputs.task }}");
+    expect(run?.env?.INPUT_AUTO_REVIEW_ON).toBe("${{ inputs.auto_review_on }}");
     expect(run?.env?.INPUT_FALLBACK_MODEL).toBe("${{ inputs.fallback_model }}");
     expect(run?.env?.INPUT_ALLOW_AUTOMATION_ACTORS).toBe("${{ inputs.allow_automation_actors }}");
     expect(metadata.outputs.mode.value).toBe("${{ steps.agent.outputs.mode }}");
+    expect(metadata.outputs.commit_sha.value).toBe("${{ steps.agent.outputs.commit_sha }}");
     expect(metadata.outputs.files_changed_count.value).toBe(
       "${{ steps.agent.outputs.files_changed_count }}",
     );

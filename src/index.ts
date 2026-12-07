@@ -15,7 +15,7 @@ import { makeOctokit, githubServerUrl, type Octokit } from "./github/client.js";
 import { forkRunAllowed } from "./github/fork.js";
 import { checkActorPermission } from "./github/validation/permissions.js";
 import { checkActorIsHuman } from "./github/validation/actor.js";
-import { extractInstruction } from "./github/validation/trigger.js";
+import { checkContainsTrigger, extractInstruction } from "./github/validation/trigger.js";
 import {
   addEyesReaction,
   createTrackingComment,
@@ -117,6 +117,7 @@ async function run(): Promise<void> {
     task: config.task?.id,
     autoRunLabel: config.autoRunLabel,
     autoRunAssignee: config.autoRunAssignee,
+    autoReviewOn: config.autoReviewOn,
   });
   // A new issue with no trigger phrase is otherwise a silent no-op; when
   // enabled, triage gets one shot at classifying it (open a PR, request a
@@ -152,13 +153,19 @@ async function run(): Promise<void> {
     ((config.autoRunLabel && ctx.eventLabel === config.autoRunLabel) ||
       (config.autoRunAssignee && ctx.eventAssignee === config.autoRunAssignee));
 
+  const isAutoReview =
+    ctx.eventName === "pull_request" &&
+    Boolean(ctx.eventAction && config.autoReviewOn.includes(ctx.eventAction)) &&
+    !checkContainsTrigger(ctx.triggerText, config.triggerPhrase);
+
   // P0-2: resolve the base instruction (CI log enrichment happens after auth).
   let instruction =
     triageHandoff?.instruction ||
     config.prompt?.trim() ||
     extractInstruction(ctx.triggerText, config.triggerPhrase) ||
     config.task?.defaultInstruction ||
-    (isAutoRun ? (config.autoRunDefaultInstruction ?? "") : "");
+    (isAutoRun ? (config.autoRunDefaultInstruction ?? "") : "") ||
+    (isAutoReview ? "review this pull request" : "");
   if (!instruction) {
     core.info("Trigger matched but no instruction text was provided; exiting.");
     await emitOutputs(record);

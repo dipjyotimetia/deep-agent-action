@@ -32,6 +32,7 @@ export function buildActionOutputs(record: RunRecord): Record<string, string> {
     task: record.task ?? "",
     pr_url: record.prUrl ?? "",
     branch: record.branch ?? "",
+    commit_sha: record.commitSha ?? "",
     summary: record.summary ?? "",
     files_changed: record.filesChanged.join("\n"),
     files_changed_count: String(record.filesChanged.length),

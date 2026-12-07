@@ -67,6 +67,11 @@ export interface Config {
    * `security-audit`). Supplies a default instruction and system-prompt suffix.
    */
   task?: import("./modes/tasks.js").TaskPreset;
+  /**
+   * Opt-in bare `pull_request` actions that auto-trigger review mode without a
+   * mention (e.g. `opened,synchronize,ready_for_review`). Empty = mention-only.
+   */
+  autoReviewOn: string[];
   /** Provider-prefixed model id, e.g. "anthropic:claude-sonnet-5". */
   model: string;
   /**
@@ -186,6 +191,8 @@ export interface RunRecord {
   filesChanged: string[];
   prUrl?: string;
   branch?: string;
+  /** Tip commit SHA after a successful control-plane land. */
+  commitSha?: string;
   summary?: string;
   /** Ready-made task id when a preset drove the run. */
   task?: string;

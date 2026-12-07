@@ -564,6 +564,8 @@ export interface LandResult {
   prUrl?: string;
   /** True when the result is gated for review (draft PR / proposed branch). */
   approvalPending?: boolean;
+  /** Tip commit SHA after a successful control-plane commit. */
+  commitSha?: string;
 }
 
 /**
@@ -635,6 +637,7 @@ export async function landChanges(params: {
 
   runGit(["add", "-A"], rootDir);
   runGit(["commit", "-m", title], rootDir);
+  const commitSha = runGit(["rev-parse", "HEAD"], rootDir);
 
   if (isPRMode) {
     if (!ctx.prHeadRef) {
@@ -645,11 +648,17 @@ export async function landChanges(params: {
       const proposed = proposedBranchName(ctx, branchSuffix);
       runGitPush(["push", url, `HEAD:refs/heads/${proposed}`], rootDir);
       const compare = compareUrl(ctx, ctx.prHeadRef, proposed);
-      return { filesChanged, branch: proposed, prUrl: compare, approvalPending: true };
+      return {
+        filesChanged,
+        branch: proposed,
+        prUrl: compare,
+        approvalPending: true,
+        commitSha,
+      };
     }
     assertDirectPushAllowed(ctx);
     runGitPush(["push", url, `HEAD:refs/heads/${ctx.prHeadRef}`], rootDir);
-    return { filesChanged, branch: ctx.prHeadRef };
+    return { filesChanged, branch: ctx.prHeadRef, commitSha };
   }
 
   // Issue/dispatch: reuse the issue's existing deep-agent branch/PR when one
@@ -670,6 +679,7 @@ export async function landChanges(params: {
       branch,
       prUrl: reusedPr.url,
       approvalPending: reusedPr.isDraft,
+      commitSha,
     };
   }
 
@@ -687,7 +697,13 @@ export async function landChanges(params: {
       throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
     });
 
-  return { filesChanged, branch, prUrl: pr.data.html_url, approvalPending: params.requireApproval };
+  return {
+    filesChanged,
+    branch,
+    prUrl: pr.data.html_url,
+    approvalPending: params.requireApproval,
+    commitSha,
+  };
 }
 
 /** Resolve the bot commit identity from the App slug (or a generic fallback). */

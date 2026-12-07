@@ -20,6 +20,11 @@ inputs:
       default instruction; the task's system guidance still applies. Use with schedule,
       workflow_dispatch, or workflow_run.
     required: false
+  auto_review_on:
+    description: >-
+      Comma/newline-separated pull_request actions that auto-trigger review mode without an
+      @agent mention (e.g. opened,synchronize,ready_for_review). Empty keeps mention-only review.
+    required: false
   model:
     description: >-
       Model id, optionally provider-prefixed. Providers: anthropic, openai, azure, google (Gemini),
@@ -237,6 +242,9 @@ outputs:
   branch:
     description: "Branch the agent pushed to, if any."
     value: ${{ steps.agent.outputs.branch }}
+  commit_sha:
+    description: "Tip commit SHA after a successful land, if any."
+    value: ${{ steps.agent.outputs.commit_sha }}
   summary:
     description: "Short human-readable summary of the run outcome."
     value: ${{ steps.agent.outputs.summary }}
@@ -310,6 +318,7 @@ runs:
         INPUT_TRIGGER_PHRASE: ${{ inputs.trigger_phrase }}
         INPUT_PROMPT: ${{ inputs.prompt }}
         INPUT_TASK: ${{ inputs.task }}
+        INPUT_AUTO_REVIEW_ON: ${{ inputs.auto_review_on }}
         INPUT_MODEL: ${{ inputs.model }}
         INPUT_FALLBACK_MODEL: ${{ inputs.fallback_model }}
         INPUT_BASE_URL: ${{ inputs.base_url }}

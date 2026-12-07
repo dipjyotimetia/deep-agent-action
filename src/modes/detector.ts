@@ -47,6 +47,11 @@ export function detectMode(
     autoRunLabel?: string;
     /** Assignee that bypasses the trigger-phrase check when just assigned to an issue. */
     autoRunAssignee?: string;
+    /**
+     * Bare `pull_request` actions that auto-trigger without a mention
+     * (refined to review mode by the caller).
+     */
+    autoReviewOn?: string[];
   },
 ): Mode {
   const hasPrompt = Boolean(opts.prompt && opts.prompt.trim());
@@ -67,9 +72,12 @@ export function detectMode(
       if (opts.autoRunAssignee && ctx.eventAssignee === opts.autoRunAssignee) return "agent";
       return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
 
-    case "pull_request":
-      if (!MENTIONABLE_PR_ACTIONS.has(ctx.eventAction ?? "")) return "noop";
+    case "pull_request": {
+      const action = ctx.eventAction ?? "";
+      if (opts.autoReviewOn?.includes(action)) return "agent";
+      if (!MENTIONABLE_PR_ACTIONS.has(action)) return "noop";
       return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
+    }
 
     case "schedule":
     case "workflow_dispatch":

@@ -218,6 +218,7 @@ export function loadConfig(): Config {
     triggerPhrase: core.getInput("trigger_phrase") || "@agent",
     prompt: core.getInput("prompt") || undefined,
     task: parseTask(core.getInput("task") || undefined),
+    autoReviewOn: parseList(core.getInput("auto_review_on")),
     model: normalizeModel(core.getInput("model") || "claude-sonnet-5").full,
     fallbackModel: fallbackRaw ? normalizeModel(fallbackRaw).full : undefined,
     baseUrl: core.getInput("base_url") || undefined,

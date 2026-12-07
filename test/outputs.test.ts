@@ -42,6 +42,7 @@ describe("buildActionOutputs", () => {
       plan: [],
       toolCalls: [],
       filesChanged: ["src/a.ts", "src/b.ts"],
+      commitSha: "abc123",
       tokens: { input: 10, output: 5 },
       costUsd: 0.01,
       findings: [{ path: "src/a.ts", line: 3, body: "nit" }],
@@ -50,6 +51,7 @@ describe("buildActionOutputs", () => {
     const outputs = buildActionOutputs(record);
     expect(outputs.mode).toBe("review");
     expect(outputs.task).toBe("fix-ci");
+    expect(outputs.commit_sha).toBe("abc123");
     expect(outputs.summary).toBe("looks good");
     expect(outputs.files_changed).toBe("src/a.ts\nsrc/b.ts");
     expect(outputs.files_changed_count).toBe("2");

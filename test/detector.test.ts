@@ -35,6 +35,32 @@ describe("detectMode", () => {
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
   });
 
+  test("bare pull_request with auto_review_on matching the action runs", () => {
+    const ctx = makeContext({
+      eventName: "pull_request",
+      eventAction: "opened",
+      triggerText: "no mention here",
+      isPR: true,
+    });
+    expect(
+      detectMode(ctx, {
+        triggerPhrase: phrase,
+        autoReviewOn: ["opened", "synchronize"],
+      }),
+    ).toBe("agent");
+  });
+
+  test("bare pull_request synchronize is noop unless listed in auto_review_on", () => {
+    const ctx = makeContext({
+      eventName: "pull_request",
+      eventAction: "synchronize",
+      triggerText: "no mention",
+      isPR: true,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+    expect(detectMode(ctx, { triggerPhrase: phrase, autoReviewOn: ["synchronize"] })).toBe("agent");
+  });
+
   test("issues opened with the phrase runs the agent", () => {
     const ctx = makeContext({
       eventName: "issues",

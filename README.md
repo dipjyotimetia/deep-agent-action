@@ -219,6 +219,7 @@ All inputs are optional.
 | `trigger_phrase`               | Phrase that triggers the agent in issue/PR/comment bodies.                                                                                                                                                                  | `@agent`                |
 | `prompt`                       | Explicit instruction (e.g. for `workflow_dispatch` / `schedule` / `workflow_run`); bypasses the trigger phrase.                                                                                                              | —                       |
 | `task`                         | Ready-made preset: `fix-ci`, `changelog`, `docs`, `maintenance`, `security-audit`. Supplies a default instruction + system guidance; `prompt` overrides the instruction text.                                                | —                       |
+| `auto_review_on`               | Comma/newline-separated `pull_request` actions that auto-trigger review without a mention (`opened`, `synchronize`, …). Empty keeps mention-only review.                                                                    | —                       |
 | `model`                        | Model id, optionally provider-prefixed. See [Models & providers](#models--providers).                                                                                                                                       | `claude-sonnet-5`       |
 | `fallback_model`               | Provider-prefixed model used when the primary model fails to initialize.                                                                                                                                                    | —                       |
 | `base_url`                     | Endpoint URL for the `openai-compatible` provider.                                                                                                                                                                          | —                       |
@@ -276,6 +277,7 @@ All inputs are optional.
 | `task`                 | Ready-made task id when a preset drove the run.                                                             |
 | `pr_url`               | URL of the opened pull request (or compare link), if any.                                                   |
 | `branch`               | Branch the agent pushed to, if any.                                                                         |
+| `commit_sha`           | Tip commit SHA after a successful land, if any.                                                             |
 | `summary`              | Short human-readable outcome summary.                                                                       |
 | `files_changed`        | Newline-separated list of changed files.                                                                    |
 | `files_changed_count`  | Number of changed files.                                                                                    |

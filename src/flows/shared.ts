@@ -289,4 +289,5 @@ export function applyLandResult(record: RunRecord, land: LandResult): void {
   record.branch = land.branch;
   record.prUrl = land.prUrl;
   record.approvalPending = land.approvalPending;
+  record.commitSha = land.commitSha;
 }
