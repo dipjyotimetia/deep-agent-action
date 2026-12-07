@@ -1,0 +1,84 @@
+# Model evals (evals/README.md).
+#
+# Runs the eval suite against a live model and writes the results table to the
+# job summary. Manual only: every run calls the model and costs money. Skips
+# cleanly when no provider key is configured.
+name: Evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model id, provider-prefixed if needed (e.g. claude-sonnet-5, openai:gpt-5)"
+        required: true
+        default: "claude-sonnet-5"
+      trials:
+        description: "Runs per case"
+        required: true
+        default: "1"
+      filter:
+        description: "Space-separated case ids or tags (empty = all)"
+        required: false
+        default: ""
+      max_cost_usd:
+        description: "Per-run spend ceiling in USD"
+        required: false
+        default: "1.00"
+      min_pass_rate:
+        description: "Fail the job below this overall pass rate (0-1, empty = never)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Run evals
+        env:
+          PROVIDER_API_KEY: ${{ secrets.PROVIDER_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          TRIALS: ${{ inputs.trials }}
+          FILTER: ${{ inputs.filter }}
+          MAX_COST_USD: ${{ inputs.max_cost_usd }}
+          MIN_PASS_RATE: ${{ inputs.min_pass_rate }}
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+        run: |
+          if [ -z "$PROVIDER_API_KEY" ]; then
+            echo "::warning::PROVIDER_API_KEY not set; skipping evals."
+            exit 0
+          fi
+          args=(--model "$MODEL" --trials "$TRIALS" --out evals/results/report.json)
+          if [ -n "$MAX_COST_USD" ]; then args+=(--max-cost-usd "$MAX_COST_USD"); fi
+          if [ -n "$MIN_PASS_RATE" ]; then args+=(--min-pass-rate "$MIN_PASS_RATE"); fi
+          # Word-splitting the filter into case ids/tags is intended; globbing is not.
+          set -f
+          # shellcheck disable=SC2086
+          bun run eval "${args[@]}" $FILTER
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: eval-report
+          path: evals/results/report.json
+          if-no-files-found: ignore
