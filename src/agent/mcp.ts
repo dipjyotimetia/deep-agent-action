@@ -124,7 +124,9 @@ export function normalizeMcpClientConfig(config: Record<string, unknown>): Recor
     }),
   );
 
-  const top = nested ? { ...config, mcpServers: rewritten } : { ...rewritten };
+  const top: Record<string, unknown> = nested
+    ? { ...config, mcpServers: rewritten }
+    : { ...rewritten };
 
   // Only fill defaults when the workflow omitted them.
   if (top.prefixToolNameWithServerName === undefined) {
