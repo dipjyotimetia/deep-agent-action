@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Runtime is **Bun** (pinned in `action.yml`). There is **no build/bundle step** — the action runs `src/index.ts` directly via `bun run`. Never create or commit a `dist/`.
 
-CI (`.github/workflows/ci.yml`) runs typecheck → format:check → test → smoke on every push/PR. Run all four locally before pushing.
+CI (`.github/workflows/ci.yml`) runs typecheck → lint → format:check → test → smoke on every push/PR. Run those locally before pushing.
 
 **The smoke check is not optional.** `bun run smoke` instantiates every provider model and exits without any network call. It exists to catch the one class of bug that source-run unit tests cannot: provider packages failing to load. Run it after touching dependencies or `src/agent/model.ts`.
 

@@ -126,6 +126,10 @@ Every run is recorded:
 - A **job summary** captures the same in the Actions UI.
 - `result_json` output and the **`deep-agent-run` artifact** contain the full machine-readable run record (plan, files changed, tokens, cost, status).
 
+## Script-injection hygiene
+
+Untrusted issue/PR/comment text must never be interpolated into a workflow `run:` script. This action forwards every input through the composite step's `env:` block (`INPUT_*`), which is the safe Actions pattern. When writing calling workflows, pass user-controlled values only as `with:` inputs (or `env:`), never as `${{ … }}` expansions inside shell.
+
 ## Hardening checklist
 
 - [ ] Keep `permissions:` minimal in the workflow.
@@ -136,3 +140,4 @@ Every run is recorded:
 - [ ] Add `protected_paths` for release configuration or other repository-specific control-plane files.
 - [ ] Store provider keys as repository/organization **secrets**, never in the workflow file.
 - [ ] Prefer a GitHub App with least-privilege installation scopes over a broad PAT.
+- [ ] Pin this action (and third-party actions) to a commit SHA or release tag; prefer the moving major tag (`@v0`) over `@main` only when you accept automatic minor/patch updates.
