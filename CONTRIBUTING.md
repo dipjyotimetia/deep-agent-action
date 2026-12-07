@@ -29,7 +29,17 @@ bun run format:check  # prettier --check
 bun run smoke         # loads every provider package to catch bundling/import errors
 ```
 
+Or run them all at once, cheapest first, stopping at the first failure:
+
+```bash
+bun run verify            # everything above, plus the REVIEW.md items your diff triggers
+bun run verify --quick    # inner loop: only tests related to the changed files
+bun run checklist         # print the triggered REVIEW.md items in full
+```
+
 Auto-fix formatting with `bun run format`.
+
+[`REVIEW.md`](REVIEW.md) is the reviewer's guide: a reliability checklist where each item has a diff-readable trigger, a check, and the reason it exists. Reviewers (human or agent) work through only the items a change triggers. Coding agents get the same procedure as the [`verify` skill](.claude/skills/verify/SKILL.md), backed by hooks in [`.claude/settings.json`](.claude/settings.json).
 
 The **smoke** check (`DEEP_AGENT_SMOKE=1 bun run src/index.ts`) instantiates all provider models and exits. It catches import/packaging issues that the source-run tests miss, so run it after touching dependencies or [`src/agent/model.ts`](src/agent/model.ts).
 
@@ -76,6 +86,8 @@ test/                      # One *.test.ts per module, plus agentContract (real 
 examples/                  # Consumer workflows
 docs/                      # Configuration, providers, security, troubleshooting
 scripts/e2e/               # Live E2E harness helpers (result validator)
+scripts/dev/               # Local verification: `bun run verify`, checklist, Claude Code hooks
+REVIEW.md                  # Diff-triggered reliability checklist for reviewers
 ```
 
 ## Testing
@@ -131,13 +143,14 @@ Inputs are declared in [`action.yml`](action.yml) and parsed in [`src/config.ts`
 
 ### Add a test
 
-Tests use Bun's runner and live in `test/`, one file per module. Prefer pure, unit-testable functions (see how `normalizeModel`, `isPermitted`, `checkContainsTrigger`, and `estimateCostUsd` are tested).
+Tests use Bun's runner and live in `test/`, one file per module. Prefer pure, unit-testable functions (see how `normalizeModel`, `isPermitted`, `checkContainsTrigger`, and `estimateCostUsd` are tested). When a function has an invariant (round-trip encoding, a bound, idempotency, a guard that must never pass some input), add a property to [`test/properties.test.ts`](test/properties.test.ts); fast-check then searches for the counterexample instead of you guessing it. Write the test so it fails against the unfixed code first.
 
 ## Pull requests
 
 - Keep changes focused; match the existing code style (Prettier-enforced).
 - Update docs and `action.yml` alongside behavior changes.
-- Ensure `typecheck`, `lint` (Biome), `test`, `format:check`, and `smoke` all pass.
+- Ensure `bun run verify` passes (`typecheck`, `lint` (Biome), `test`, `format:check`, and `smoke`), and confirm the `REVIEW.md` items it lists.
+- Keep changes to the verification layer (`REVIEW.md`, `scripts/dev/`, `.claude/`, `test/properties.test.ts`, CI) in their own PR.
 - Describe what changed and how you tested it (the PR template prompts for this).
 
 ## Reporting bugs & requesting features

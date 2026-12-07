@@ -21,15 +21,18 @@
 <!-- Commands you ran, and/or a sandbox repo where you exercised the action. -->
 
 ```bash
-bun run typecheck
-bun test
-bun run format:check
-bun run smoke
+bun run verify   # typecheck, lint, format:check, test, smoke
 ```
+
+## REVIEW.md items triggered
+
+<!-- Paste the items `bun run verify` / `bun run checklist` listed, and for each say how the diff satisfies it (or why it does not apply). -->
 
 ## Checklist
 
-- [ ] `typecheck`, `test`, `format:check`, and `smoke` pass locally
+- [ ] `bun run verify` passes locally (`typecheck`, `lint`, `format:check`, `test`, `smoke`)
+- [ ] Each triggered `REVIEW.md` item is addressed above
+- [ ] Behavior changes have a test that failed before the fix
 - [ ] Docs updated (`README.md` / `docs/`) and `action.yml` kept in sync with any input/output changes
 - [ ] No secrets or credentials committed
 - [ ] Change is focused and matches the existing code style

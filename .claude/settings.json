@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(bun run verify)",
+      "Bash(bun run verify --quick)",
+      "Bash(bun run checklist)",
+      "Bash(bun run typecheck)",
+      "Bash(bun run lint)",
+      "Bash(bun run format:check)",
+      "Bash(bun run smoke)",
+      "Bash(bun test)",
+      "Bash(bun test:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run \"$CLAUDE_PROJECT_DIR/scripts/dev/hooks/commit-gate.ts\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run \"$CLAUDE_PROJECT_DIR/scripts/dev/hooks/stop.ts\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
