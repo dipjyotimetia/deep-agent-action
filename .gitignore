@@ -7,3 +7,6 @@ coverage/
 *.tsbuildinfo
 .claude/settings.local.json
 dist/
+
+# Live eval reports (bun run eval)
+evals/results/

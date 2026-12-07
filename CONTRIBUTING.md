@@ -83,8 +83,9 @@ src/
     validation/            # trigger / actor / permission checks
   modes/detector.ts        # Route event → agent | review | noop
 test/                      # One *.test.ts per module, plus agentContract (real deepagents graph)
+evals/                     # Model evals: fixture cases, graders, `bun run eval` runner
 examples/                  # Consumer workflows
-docs/                      # Configuration, providers, security, troubleshooting
+docs/                      # Configuration, providers, security, troubleshooting, recipes
 scripts/e2e/               # Live E2E harness helpers (result validator)
 scripts/dev/               # Local verification: `bun run verify`, checklist, Claude Code hooks
 REVIEW.md                  # Diff-triggered reliability checklist for reviewers
@@ -92,7 +93,7 @@ REVIEW.md                  # Diff-triggered reliability checklist for reviewers
 
 ## Testing
 
-Two layers:
+Three layers:
 
 **Unit tests** (`bun test`) — fast, deterministic, no network. They cover the pure logic module by module: routing, trigger parsing, permission/actor/fork gating, cost estimation, comment rendering, and the E2E harness helpers in `scripts/e2e/`. `test/agentContract.test.ts` drives the real deepagents graph with a scripted model, so upstream behavior changes fail here. These run in [CI](.github/workflows/ci.yml) on every push. Run a subset with `bun test test/<file>.test.ts`. To include the live Docker sandbox tests, set `DEEP_AGENT_DOCKER_TEST_IMAGE=alpine:3.25` and `DEEP_AGENT_DOCKER_TEST_NODE_IMAGE=node:24-alpine` with a Docker daemon running.
 
@@ -126,6 +127,8 @@ Two things to know before running it:
 - **Branch reality.** `issue_comment`/`issues`/`pull_request_review_comment` workflows always run from the workflow file on the **default branch**, never from a PR's branch. This harness validates `main` _after_ merge — it's a post-merge confidence check, not a PR gate like `e2e.yml`.
 
 How to run: **Actions → E2E Live Events Orchestrator → Run workflow**.
+
+**Evals** ([`evals/`](evals/README.md)): the tests above check that the machinery works; evals measure how well a model does the job through it. `bun run eval` runs each case's fixture repository through the real agent assembly with a live model and grades the outcome; it costs money, so it never runs on its own (use **Actions → Evals → Run workflow** or run it locally). Offline, `test/evals.test.ts` replays each case's reference and negative trajectories with a scripted model, so the graders themselves are checked in every `bun test`. When the agent gets something wrong in the field, add it as a case.
 
 ## Making changes
 
