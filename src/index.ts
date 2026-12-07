@@ -26,6 +26,7 @@ import {
 } from "./github/comments.js";
 import { fetchThread, type ThreadInfo } from "./github/thread.js";
 import { parseMemory, type MemoryTurn } from "./github/memory.js";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createModel } from "./agent/model.js";
 import { loadMcpTools, type McpHandle } from "./agent/mcp.js";
 import { prepareDockerImage } from "./agent/shellExec.js";
@@ -325,7 +326,7 @@ async function run(): Promise<void> {
     // Prefer the primary model; if construction fails and a fallback is
     // configured, swap once and continue (keeps multi-provider workflows resilient).
     let activeModelSpec = config.model;
-    let activeModel;
+    let activeModel: BaseChatModel;
     try {
       activeModel = modelFor(activeModelSpec);
     } catch (err) {

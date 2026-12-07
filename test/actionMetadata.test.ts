@@ -143,8 +143,9 @@ describe("repository CI metadata", () => {
     expect(steps.some((step) => step.run === "bun audit")).toBe(true);
   });
 
-  test("runs eslint in CI", () => {
+  test("runs biome lint in CI", () => {
     expect(steps.some((step) => step.run === "bun run lint")).toBe(true);
+    expect(readFileSync("package.json", "utf8")).toContain('"lint": "biome lint');
   });
 
   test("every workflow tests on the Bun version the action ships", () => {

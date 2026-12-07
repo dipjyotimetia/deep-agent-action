@@ -23,7 +23,7 @@ Run these before opening a PR — CI runs the same checks ([`.github/workflows/c
 
 ```bash
 bun run typecheck     # tsc --noEmit
-bun run lint          # eslint (flat config)
+bun run lint          # biome lint
 bun test              # unit tests (test/*.test.ts)
 bun run format:check  # prettier --check
 bun run smoke         # loads every provider package to catch bundling/import errors
@@ -137,7 +137,7 @@ Tests use Bun's runner and live in `test/`, one file per module. Prefer pure, un
 
 - Keep changes focused; match the existing code style (Prettier-enforced).
 - Update docs and `action.yml` alongside behavior changes.
-- Ensure `typecheck`, `lint`, `test`, `format:check`, and `smoke` all pass.
+- Ensure `typecheck`, `lint` (Biome), `test`, `format:check`, and `smoke` all pass.
 - Describe what changed and how you tested it (the PR template prompts for this).
 
 ## Reporting bugs & requesting features

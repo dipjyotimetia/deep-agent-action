@@ -155,7 +155,7 @@ export async function runAgentStream(
   // state type; keep the call site assignable across versions. The result is
   // narrowed to an async iterable since we only `for await` over it.
   agent: {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- harness stream state is version-specific
+    // Harness stream state is version-specific; `any` kept assignable across releases.
     stream: (input: any, options?: any) => AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
   },
   input: unknown,
