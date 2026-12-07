@@ -6,9 +6,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Runtime is **Bun** (pinned in `action.yml`). There is **no build/bundle step** — the action runs `src/index.ts` directly via `bun run`. Never create or commit a `dist/`.
 
-CI (`.github/workflows/ci.yml`) runs typecheck → lint → format:check → test → smoke on every push/PR. Run those locally before pushing.
+CI (`.github/workflows/ci.yml`) runs typecheck → lint → format:check → test → smoke on every push/PR. `bun run verify` runs the same checks locally (see Verification below).
 
 **The smoke check is not optional.** `bun run smoke` instantiates every provider model and exits without any network call. It exists to catch the one class of bug that source-run unit tests cannot: provider packages failing to load. Run it after touching dependencies or `src/agent/model.ts`.
+
+## Verification
+
+"Done" means there is evidence the change works. The `verify` skill (`.claude/skills/verify/SKILL.md`) is the full procedure; the rules:
+
+- **Run `bun run verify` before every commit and PR.** It runs what CI runs, cheapest first, and prints the `REVIEW.md` checklist items your diff triggers; confirm each one. Use `bun run verify --quick` while iterating.
+- **Behavior changes need end-to-end evidence**, not just a unit test of the changed function: `test/agentContract.test.ts` for graph behavior, a real temp git repo for landing, `bun run smoke` for providers. A new test must fail before the fix.
+- **Pure logic with an invariant gets a property** in `test/properties.test.ts` (fast-check, fixed seed; `FC_SEED`/`FC_RUNS` to explore).
+- **Stamp commits** with a `Verified-By: bun run verify` trailer, or `Verified-By: none (<reason>)` when it truly cannot be verified locally.
+- **Never weaken a check to get green**: no `.skip`, loosened assertions, sleeps, or retry-until-pass. A test you cannot de-flake: report it; delete it only with the user's agreement and record why.
+- **Don't edit the verifier in the same change as the code it judges.** `REVIEW.md`, `scripts/dev/`, `.claude/`, `test/properties.test.ts` and CI changes land on their own (REVIEW.md R17).
+- **Three strikes, then escalate.** After three rounds failing the same check, stop and hand it to the user with what you tried.
+- **Turn misses into prevention.** When a bug escapes, add a `REVIEW.md` item (diff-readable trigger, check, why) or a test; prune items the code has made impossible.
+
+Hooks in `.claude/settings.json` back these up. A Stop hook runs `verify --quick` on a changed tree and sends failures back, at most three rounds, then escalates. A `git commit` gate checks for a fresh full verify stamp; it runs in **observe** mode (logs to `.git/deep-agent-verify-gate.log`). Set `DEEP_AGENT_VERIFY_GATE=enforce` to block, or `off`; `DEEP_AGENT_STOP_VERIFY=off` disables the Stop hook.
 
 ## Architecture
 
