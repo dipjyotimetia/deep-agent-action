@@ -1,6 +1,23 @@
 import type { GitHubContext, Mode } from "../types.js";
 import { checkContainsTrigger } from "../github/validation/trigger.js";
 
+/** Inputs that decide whether an event wakes the agent. */
+export interface DetectModeOptions {
+  triggerPhrase: string;
+  prompt?: string;
+  /** Ready-made task preset id; with schedule/dispatch/workflow_run it can replace a prompt. */
+  task?: string;
+  /** Label that bypasses the trigger-phrase check when just added to an issue. */
+  autoRunLabel?: string;
+  /** Assignee that bypasses the trigger-phrase check when just assigned to an issue. */
+  autoRunAssignee?: string;
+  /**
+   * Bare `pull_request` actions that auto-trigger without a mention
+   * (refined to review mode by the caller).
+   */
+  autoReviewOn?: string[];
+}
+
 /** PR actions that could carry a mention-triggered instruction. */
 const MENTIONABLE_PR_ACTIONS = new Set(["opened", "reopened", "ready_for_review", "edited"]);
 const MENTIONABLE_ISSUE_ACTIONS = new Set(["opened", "reopened", "edited", "assigned", "labeled"]);
@@ -36,24 +53,7 @@ export function isResumeRequest(instruction: string): boolean {
  * Review behaviour on bare `pull_request` events (no mention) is deferred, so
  * those resolve to "noop".
  */
-export function detectMode(
-  ctx: GitHubContext,
-  opts: {
-    triggerPhrase: string;
-    prompt?: string;
-    /** Ready-made task preset id; with schedule/dispatch/workflow_run it can replace a prompt. */
-    task?: string;
-    /** Label that bypasses the trigger-phrase check when just added to an issue. */
-    autoRunLabel?: string;
-    /** Assignee that bypasses the trigger-phrase check when just assigned to an issue. */
-    autoRunAssignee?: string;
-    /**
-     * Bare `pull_request` actions that auto-trigger without a mention
-     * (refined to review mode by the caller).
-     */
-    autoReviewOn?: string[];
-  },
-): Mode {
+export function detectMode(ctx: GitHubContext, opts: DetectModeOptions): Mode {
   const hasPrompt = Boolean(opts.prompt && opts.prompt.trim());
   const hasTask = Boolean(opts.task && opts.task.trim());
 
@@ -93,7 +93,7 @@ export function detectMode(
       }
       return hasPrompt || hasTask ? "agent" : "noop";
 
-    default:
+    case "other":
       return "noop";
   }
 }

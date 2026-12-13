@@ -38,12 +38,28 @@ type Connection = Record<string, unknown> & {
   type?: unknown;
 };
 
+interface StdioConnection extends Connection {
+  command: string;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
-const isStdio = (server: Connection) =>
-  typeof server.command === "string" && (server.transport ?? server.type ?? "stdio") === "stdio";
+function isStdio(server: Connection): server is StdioConnection {
+  return (
+    typeof server.command === "string" && (server.transport ?? server.type ?? "stdio") === "stdio"
+  );
+}
+
+/** Keep only string env entries. Non-strings are dropped instead of cast through. */
+function stringEnv(value: unknown): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(asRecord(value))) {
+    if (typeof entry === "string") env[key] = entry;
+  }
+  return env;
+}
 
 /**
  * Rewrite each stdio server to run in its own container, so a compromised or
@@ -71,7 +87,7 @@ export function sandboxMcpConfig(
       }
       const name = `${sandbox.prefix}-${serverName.replace(/[^A-Za-z0-9_.-]/g, "-")}`;
       containers.push(name);
-      const env = asRecord(server.env) as Record<string, string>;
+      const env = stringEnv(server.env);
       const { cwd: _cwd, ...rest } = server;
       return [
         serverName,
@@ -87,7 +103,7 @@ export function sandboxMcpConfig(
             uid: sandbox.uid,
             gid: sandbox.gid,
             envNames: Object.keys(env),
-            command: server.command as string,
+            command: server.command,
             args: Array.isArray(server.args) ? server.args.map(String) : [],
           }),
           env: { ...clientEnv, ...env },

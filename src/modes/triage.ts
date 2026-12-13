@@ -1,13 +1,13 @@
 import * as core from "@actions/core";
 import { z } from "zod";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { Config, GitHubContext } from "../types.js";
+import type { Config, GitHubContext, ParsedEventName } from "../types.js";
 import { resolveToken, type TokenResult } from "../github/auth.js";
 import { makeOctokit } from "../github/client.js";
 import { checkActorIsHuman } from "../github/validation/actor.js";
 import { checkActorPermission } from "../github/validation/permissions.js";
 import { normalizeModel, resolveProviderApiKey } from "../config.js";
-import { createModel } from "../agent/model.js";
+import { createModel, requireProviderId } from "../agent/model.js";
 
 /** Lifecycle states use labels as durable, visible GitHub state. */
 export const TRIAGE_STATES = [
@@ -88,10 +88,13 @@ export function stateLabelSwap(
   current: TriageState | null,
   next: TriageState,
   triageLabels: TriageLabels = DEFAULT_TRIAGE_LABELS,
-): { remove?: string; add: string } {
+): { remove?: string; add?: string } {
   const remove = current ? triageLabels[STATE_LABEL_KEYS[current]] : undefined;
   const add = triageLabels[STATE_LABEL_KEYS[next]];
-  return labels.includes(add) ? { remove, add } : { remove, add };
+  if (labels.includes(add)) {
+    return { remove: remove !== add ? remove : undefined };
+  }
+  return { remove, add };
 }
 
 export type TriageRoute =
@@ -101,15 +104,17 @@ export type TriageRoute =
   | { type: "skip"; reason: "bot" | "pull_request" | "terminal_state" | "unmatched_event" };
 
 /** Pure event router; all model calls and GitHub writes live outside this boundary. */
+export interface TriageEvent {
+  eventName: ParsedEventName;
+  eventAction?: string;
+  eventLabel?: string;
+  isPR: boolean;
+  labels: string[];
+  actor: string;
+}
+
 export function routeTriage(
-  event: {
-    eventName: string;
-    eventAction?: string;
-    eventLabel?: string;
-    isPR: boolean;
-    labels: string[];
-    actor: string;
-  },
+  event: TriageEvent,
   opts: { labels?: TriageLabels; botLogins?: string[] } = {},
 ): TriageRoute {
   const labels = opts.labels ?? DEFAULT_TRIAGE_LABELS;
@@ -144,14 +149,23 @@ export function routeTriage(
 export const TRIAGE_ACTIONS = ["open_pr", "review", "clarify", "label", "none"] as const;
 export type TriageAction = (typeof TRIAGE_ACTIONS)[number];
 
-const TriageDecisionSchema = z.object({
-  action: z.enum(TRIAGE_ACTIONS),
-  /** Labels to apply, only meaningful when action is "label". */
-  labels: z.array(z.string()).optional(),
-  /** Clarifying comment to post, only meaningful when action is "clarify". */
-  comment: z.string().optional(),
-  reason: z.string(),
-});
+const triageReason = z.string();
+
+const TriageDecisionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("open_pr"), reason: triageReason }),
+  z.object({ action: z.literal("review"), reason: triageReason }),
+  z.object({
+    action: z.literal("clarify"),
+    reason: triageReason,
+    comment: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal("label"),
+    reason: triageReason,
+    labels: z.array(z.string()).optional(),
+  }),
+  z.object({ action: z.literal("none"), reason: triageReason }),
+]);
 
 export type TriageDecision = z.infer<typeof TriageDecisionSchema>;
 
@@ -220,19 +234,21 @@ async function transitionState(
   const current = currentTriageState(ctx.labels, labels);
   const swap = stateLabelSwap(ctx.labels, current, next, labels);
   // Add first: a missing configured label leaves the previous state intact.
-  try {
-    await octokit.rest.issues.addLabels({
-      owner: ctx.owner,
-      repo: ctx.repo,
-      issue_number: ctx.entityNumber,
-      labels: [swap.add],
-    });
-  } catch (error) {
-    const status = (error as { status?: unknown }).status;
-    if (status === 422) {
-      throw new Error(`Configured triage label "${swap.add}" does not exist in this repository.`);
+  if (swap.add) {
+    try {
+      await octokit.rest.issues.addLabels({
+        owner: ctx.owner,
+        repo: ctx.repo,
+        issue_number: ctx.entityNumber,
+        labels: [swap.add],
+      });
+    } catch (error) {
+      const status = (error as { status?: unknown }).status;
+      if (status === 422) {
+        throw new Error(`Configured triage label "${swap.add}" does not exist in this repository.`);
+      }
+      throw error;
     }
-    throw error;
   }
   if (swap.remove && swap.remove !== swap.add) {
     await octokit.rest.issues.removeLabel({
@@ -242,10 +258,9 @@ async function transitionState(
       name: swap.remove,
     });
   }
-  ctx.labels = [
-    ...ctx.labels.filter((label) => label !== swap.remove && label !== swap.add),
-    swap.add,
-  ];
+  const removed = swap.remove && swap.remove !== swap.add ? swap.remove : undefined;
+  const kept = ctx.labels.filter((label) => label !== removed);
+  ctx.labels = swap.add ? [...kept.filter((label) => label !== swap.add), swap.add] : kept;
 }
 
 async function postTriageComment(
@@ -378,7 +393,12 @@ export async function runTriageCheck(params: {
 
   const apiKey = resolveProviderApiKey();
   const { provider, name } = normalizeModel(config.triageModel ?? config.model);
-  const model = createModel({ provider, model: name, apiKey, baseUrl: config.baseUrl });
+  const model = createModel({
+    provider: requireProviderId(provider),
+    model: name,
+    apiKey,
+    baseUrl: config.baseUrl,
+  });
   const decision = await classifyIssue(model, ctx, { allowedLabels: [] });
   core.info(`Triage decision: ${decision.action} (${decision.reason})`);
 
@@ -397,7 +417,7 @@ export async function runTriageCheck(params: {
         decision.comment || "Could you add reproduction steps and the expected behavior?",
       );
       return undefined;
-    default:
+    case "none":
       if (route.type === "classify")
         await transitionState(octokit, ctx, config.triageLabels, "skipped");
       return undefined;
@@ -406,6 +426,7 @@ export async function runTriageCheck(params: {
 
 /** Pure: which of the decision's proposed labels are within the configured allow-list. */
 export function filterAllowedLabels(decision: TriageDecision, allowedLabels: string[]): string[] {
+  if (decision.action !== "label") return [];
   return (decision.labels ?? []).filter((l) => allowedLabels.includes(l));
 }
 

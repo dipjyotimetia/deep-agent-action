@@ -18,7 +18,7 @@ export function isTodoStatus(value: unknown): value is Todo["status"] {
   return (TODO_STATUSES as readonly unknown[]).includes(value);
 }
 
-export interface StreamResult {
+export interface StreamResult<TResponse = unknown> {
   todos: Todo[];
   summary: string;
   tokens: TokenUsage;
@@ -30,8 +30,12 @@ export interface StreamResult {
   activities: StreamActivity[];
   /** Estimated spend across all models, when every metered call could be priced. */
   costUsd?: number;
-  /** The main agent's `responseFormat` result, when one was configured and produced. */
-  structuredResponse?: unknown;
+  /**
+   * The main agent's `responseFormat` result, when one was configured and produced.
+   * Callers that know the schema pass it as `TResponse`; the stream itself only
+   * observes `unknown` and review mode parses before trusting the value.
+   */
+  structuredResponse?: TResponse;
 }
 
 export interface StreamActivity {
@@ -40,6 +44,22 @@ export interface StreamActivity {
   namespace: string[];
   /** Provider/tool-call id used to distinguish repeated calls in one namespace. */
   id?: string;
+}
+
+/** Ceilings and progress hooks for one `runAgentStream` call. */
+export interface RunAgentStreamOptions {
+  threadId: string;
+  onProgress?: (todos: Todo[]) => Promise<void> | void;
+  onActivity?: (activity: StreamActivity) => Promise<void> | void;
+  debounceMs: number;
+  /** When set, meter token spend and abort the run if a ceiling is crossed. */
+  budget?: BudgetOptions;
+  /** When set, abort the run once it has been streaming this long. */
+  maxRuntimeMs?: number;
+  /** Max agent super-steps per run (defaulted by `loadConfig`). */
+  recursionLimit: number;
+  /** Abort repeated identical tool calls that make no canonical todo progress. */
+  maxRepeatedToolCalls?: number;
 }
 
 /** The options `runAgentStream` passes to the graph's `stream`. */
@@ -180,21 +200,8 @@ function isRecursionLimitError(err: unknown): boolean {
 export async function runAgentStream<Input>(
   agent: StreamableAgent<Input>,
   input: Input,
-  options: {
-    threadId: string;
-    onProgress?: (todos: Todo[]) => Promise<void> | void;
-    onActivity?: (activity: StreamActivity) => Promise<void> | void;
-    debounceMs: number;
-    /** When set, meter token spend and abort the run if a ceiling is crossed. */
-    budget?: BudgetOptions;
-    /** When set, abort the run once it has been streaming this long. */
-    maxRuntimeMs?: number;
-    /** Max agent super-steps per run (defaulted by `loadConfig`). */
-    recursionLimit: number;
-    /** Abort repeated identical tool calls that make no canonical todo progress. */
-    maxRepeatedToolCalls?: number;
-  },
-): Promise<StreamResult> {
+  options: RunAgentStreamOptions,
+): Promise<StreamResult<unknown>> {
   let todos: Todo[] = [];
   let todosKey = "";
   let finalMessages: BaseMessage[] = [];

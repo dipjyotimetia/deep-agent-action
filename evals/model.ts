@@ -1,5 +1,5 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { createModel } from "../src/agent/model.js";
+import { createModel, requireProviderId } from "../src/agent/model.js";
 import { normalizeModel } from "../src/config.js";
 import type { EvalCase } from "./types.js";
 import { replayModel, type ReplayKind } from "./replay.js";
@@ -36,7 +36,7 @@ export function modelFor(choice: ModelChoice, c: EvalCase): BaseChatModel {
   if ("replay" in choice) return replayModel(c, choice.replay);
   const spec = normalizeModel(choice.model);
   return createModel({
-    provider: spec.provider,
+    provider: requireProviderId(spec.provider),
     model: spec.name,
     apiKey: providerApiKey(),
     baseUrl: choice.baseUrl,

@@ -123,7 +123,7 @@ export function createShellRunner(config: Config, rootDir: string): ShellRunner 
   };
   if (config.shellSandbox === "docker") {
     return new DockerShellRunner(options, {
-      image: config.shellSandboxImage!,
+      image: config.shellSandboxImage,
       network: config.shellSandboxNetwork,
     });
   }

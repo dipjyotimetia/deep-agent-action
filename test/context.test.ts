@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { parseContext } from "../src/github/context.js";
+import { parseContext, parseEventName } from "../src/github/context.js";
 import { makeRaw } from "./mockContext.js";
+
+describe("parseEventName", () => {
+  test("keeps a supported webhook name and maps the rest to other", () => {
+    expect(parseEventName("issues")).toBe("issues");
+    expect(parseEventName("push")).toBe("other");
+  });
+});
 
 describe("parseContext", () => {
   test("normalizes an issue_comment event", () => {
@@ -157,5 +164,9 @@ describe("parseContext", () => {
     );
     expect(ctx.eventAssignee).toBe("deep-agent-bot");
     expect(ctx.eventLabel).toBeUndefined();
+  });
+
+  test("maps an unsupported webhook name to other before routing", () => {
+    expect(parseContext(makeRaw({ eventName: "push" })).eventName).toBe("other");
   });
 });

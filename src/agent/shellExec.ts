@@ -322,7 +322,8 @@ export function buildSandboxEnv(source: Record<string, string>): Record<string, 
  * no capabilities, no host process visibility, and a read-only `.git`, so
  * nothing it does can reach the control plane's secrets or Git configuration.
  */
-export function buildDockerRunArgs(params: {
+/** Arguments for one hardened `docker run` of a model-directed shell command. */
+export interface DockerRunParams {
   name: string;
   image: string;
   network: "none" | "bridge";
@@ -333,7 +334,9 @@ export function buildDockerRunArgs(params: {
   env: Record<string, string>;
   command: string;
   mountGitReadOnly: boolean;
-}): string[] {
+}
+
+export function buildDockerRunArgs(params: DockerRunParams): string[] {
   const args = [
     "run",
     "--rm",
@@ -369,7 +372,8 @@ export function buildDockerRunArgs(params: {
  * named here and its values travel through the client's environment, keeping
  * credentials out of the process list.
  */
-export function buildDockerMcpArgs(params: {
+/** Arguments for one hardened `docker run` of a stdio MCP server. */
+export interface DockerMcpParams {
   name: string;
   image: string;
   network: "none" | "bridge";
@@ -380,7 +384,9 @@ export function buildDockerMcpArgs(params: {
   envNames: string[];
   command: string;
   args: string[];
-}): string[] {
+}
+
+export function buildDockerMcpArgs(params: DockerMcpParams): string[] {
   const args = [
     "run",
     "--rm",

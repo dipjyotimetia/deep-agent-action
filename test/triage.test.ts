@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   currentTriageState,
   DEFAULT_TRIAGE_LABELS,
+  filterAllowedLabels,
   routeTriage,
   resolveTriageInstruction,
   stateLabelSwap,
@@ -54,6 +55,29 @@ describe("stateLabelSwap", () => {
       remove: undefined,
       add: DEFAULT_TRIAGE_LABELS.notActionable,
     });
+  });
+
+  test("does not re-add a lifecycle label that is already present", () => {
+    expect(
+      stateLabelSwap(
+        ["bug", DEFAULT_TRIAGE_LABELS.needsMaintainer],
+        "needs_reproduction",
+        "needs_maintainer",
+      ),
+    ).toEqual({
+      remove: DEFAULT_TRIAGE_LABELS.needsReproduction,
+    });
+  });
+});
+
+describe("filterAllowedLabels", () => {
+  test("reads labels only from a label decision", () => {
+    expect(
+      filterAllowedLabels({ action: "label", reason: "duplicate", labels: ["bug", "wontfix"] }, [
+        "bug",
+      ]),
+    ).toEqual(["bug"]);
+    expect(filterAllowedLabels({ action: "open_pr", reason: "fix it" }, ["bug"])).toEqual([]);
   });
 });
 

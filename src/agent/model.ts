@@ -7,6 +7,54 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
+/** Providers `createModel` can construct. Aliases collapse in `requireProviderId`. */
+export const PROVIDER_IDS = [
+  "anthropic",
+  "openai",
+  "azure",
+  "google",
+  "openrouter",
+  "openai-compatible",
+  "bedrock",
+  "vertexai",
+] as const;
+
+export type ProviderId = (typeof PROVIDER_IDS)[number];
+
+const PROVIDER_ALIASES = {
+  "azure-openai": "azure",
+  "google-genai": "google",
+  gemini: "google",
+  compatible: "openai-compatible",
+  custom: "openai-compatible",
+  aws: "bedrock",
+  vertex: "vertexai",
+  "google-vertexai": "vertexai",
+} as const satisfies Record<string, ProviderId>;
+
+/** Map a provider prefix, including aliases, onto a constructable id. */
+export function requireProviderId(raw: string): ProviderId {
+  const key = raw.toLowerCase();
+  if ((PROVIDER_IDS as readonly string[]).includes(key)) return key as ProviderId;
+  const aliases: Record<string, ProviderId | undefined> = PROVIDER_ALIASES;
+  const alias = aliases[key];
+  if (alias) return alias;
+  throw new Error(
+    `Unsupported model provider "${raw}". Supported: anthropic, openai, azure, google, ` +
+      `openrouter, openai-compatible, bedrock, vertexai. Use a provider-prefixed model id, e.g. ` +
+      `"anthropic:claude-sonnet-5", "openrouter:openai/gpt-4o", "openai-compatible:llama-3.1-70b" (+ base_url).`,
+  );
+}
+
+/** Arguments for constructing one statically imported chat model. */
+export interface CreateModelParams {
+  provider: ProviderId;
+  model: string;
+  apiKey?: string;
+  /** Base URL for the `openai-compatible` provider. */
+  baseUrl?: string;
+}
+
 /**
  * Instantiate a chat model from a provider + model name.
  *
@@ -25,13 +73,7 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
  *  - bedrock (AWS) — credentials/region from the standard AWS env chain.
  *  - vertexai (GCP) — Application Default Credentials / GOOGLE_APPLICATION_CREDENTIALS.
  */
-export function createModel(params: {
-  provider: string;
-  model: string;
-  apiKey?: string;
-  /** Base URL for the `openai-compatible` provider. */
-  baseUrl?: string;
-}): BaseChatModel {
+export function createModel(params: CreateModelParams): BaseChatModel {
   const { provider, model, apiKey, baseUrl } = params;
   switch (provider) {
     case "anthropic":
@@ -39,20 +81,15 @@ export function createModel(params: {
     case "openai":
       return new ChatOpenAI({ model, apiKey });
     case "azure":
-    case "azure-openai":
       // Deployment / instance / api-version come from AZURE_OPENAI_* env vars;
       // the key is the Azure-specific field (also reads AZURE_OPENAI_API_KEY).
       return new AzureChatOpenAI({ model, azureOpenAIApiKey: apiKey });
     case "google":
-    case "google-genai":
-    case "gemini":
       return new ChatGoogleGenerativeAI({ model, apiKey });
     case "openrouter":
       // OpenRouter is OpenAI-API-compatible — route ChatOpenAI at its endpoint.
       return new ChatOpenAI({ model, apiKey, configuration: { baseURL: OPENROUTER_BASE_URL } });
     case "openai-compatible":
-    case "compatible":
-    case "custom":
       if (!baseUrl) {
         throw new Error(
           `Provider "${provider}" requires a base_url input (the OpenAI-compatible endpoint).`,
@@ -60,25 +97,20 @@ export function createModel(params: {
       }
       return new ChatOpenAI({ model, apiKey, configuration: { baseURL: baseUrl } });
     case "bedrock":
-    case "aws":
       // Credentials + region come from the standard AWS env chain.
       return new ChatBedrockConverse({
         model,
         region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION,
       });
-    case "vertex":
     case "vertexai":
-    case "google-vertexai":
       // Auth via ADC / GOOGLE_APPLICATION_CREDENTIALS; project/location from env.
       return new ChatVertexAI({
         model,
         location: process.env.GOOGLE_CLOUD_LOCATION || process.env.CLOUD_ML_REGION,
       });
-    default:
-      throw new Error(
-        `Unsupported model provider "${provider}". Supported: anthropic, openai, azure, google, ` +
-          `openrouter, openai-compatible, bedrock, vertexai. Use a provider-prefixed model id, e.g. ` +
-          `"anthropic:claude-sonnet-5", "openrouter:openai/gpt-4o", "openai-compatible:llama-3.1-70b" (+ base_url).`,
-      );
+    default: {
+      const unreachable: never = provider;
+      throw new Error(`Unsupported model provider "${unreachable}".`);
+    }
   }
 }

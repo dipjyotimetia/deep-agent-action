@@ -71,7 +71,7 @@ describe("detectMode", () => {
   });
 
   test("unrelated events are a no-op", () => {
-    const ctx = makeContext({ eventName: "push", triggerText: "@agent" });
+    const ctx = makeContext({ eventName: "other", triggerText: "@agent" });
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
   });
 
