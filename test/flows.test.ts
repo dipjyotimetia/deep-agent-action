@@ -191,7 +191,16 @@ describe("assertShellIsolation", () => {
     actor: "maintainer",
     payload: { issue: { user: { login: "outsider" } } },
   });
-  const withSandbox = (shellSandbox: Config["shellSandbox"]) => ({ ...config, shellSandbox });
+  const withSandbox = (shellSandbox: "auto" | "none"): Config => ({
+    ...config,
+    shellSandbox,
+    shellSandboxImage: undefined,
+  });
+  const dockerConfig: Config = {
+    ...config,
+    shellSandbox: "docker",
+    shellSandboxImage: "alpine:3",
+  };
 
   test("auto refuses outside input and says how to proceed", () => {
     expect(() => assertShellIsolation(withSandbox("auto"), outsideIssue)).toThrow(
@@ -205,7 +214,7 @@ describe("assertShellIsolation", () => {
 
   test("an explicit choice or a sandbox is always allowed", () => {
     expect(() => assertShellIsolation(withSandbox("none"), outsideIssue)).not.toThrow();
-    expect(() => assertShellIsolation(withSandbox("docker"), outsideIssue)).not.toThrow();
+    expect(() => assertShellIsolation(dockerConfig, outsideIssue)).not.toThrow();
   });
 });
 

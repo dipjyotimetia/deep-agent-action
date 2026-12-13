@@ -9,10 +9,27 @@ import type {
   WorkflowRun,
 } from "@octokit/webhooks-types";
 import type { context } from "@actions/github";
-import type { GitHubContext } from "../types.js";
+import type { GitHubContext, ParsedEventName, SupportedEventName } from "../types.js";
 
 /** The webhook event payload, as typed by @actions/github's context. */
 type WebhookPayload = (typeof context)["payload"];
+
+/** Every supported event, so adding one to `SupportedEventName` fails here until it is listed. */
+const SUPPORTED_EVENTS = {
+  issue_comment: true,
+  pull_request_review_comment: true,
+  issues: true,
+  pull_request: true,
+  workflow_dispatch: true,
+  schedule: true,
+  workflow_run: true,
+} as const satisfies Record<SupportedEventName, true>;
+
+/** Narrow a webhook name. Anything else becomes `other` before routing. */
+export function parseEventName(name: string): ParsedEventName {
+  if (Object.hasOwn(SUPPORTED_EVENTS, name)) return name as SupportedEventName;
+  return "other";
+}
 
 /** Minimal shape of the @actions/github context we consume. Kept narrow for testability. */
 export interface RawContext {
@@ -99,7 +116,7 @@ export function parseContext(raw: RawContext): GitHubContext {
   }
 
   return {
-    eventName,
+    eventName: parseEventName(eventName),
     eventAction,
     owner: raw.repo.owner,
     repo: raw.repo.repo,

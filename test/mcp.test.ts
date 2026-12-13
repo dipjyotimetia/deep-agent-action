@@ -68,6 +68,15 @@ describe("sandboxMcpConfig", () => {
     expect(flat.config.mcpServers).toBeUndefined();
   });
 
+  test("drops non-string environment values instead of forwarding them", () => {
+    const result = sandboxMcpConfig(
+      { fetch: { command: "uvx", env: { TOKEN: "secret", PORT: 8080, EMPTY: null } } },
+      sandbox,
+    );
+    const server = result.config.fetch as { env: Record<string, unknown> };
+    expect(server.env).toEqual({ TOKEN: "secret" });
+  });
+
   test("makes a safe container name from any server name", () => {
     const named = sandboxMcpConfig({ "my server/1": { command: "x" } }, sandbox);
     expect(named.containers).toEqual(["mcp-test-my-server-1"]);

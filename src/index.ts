@@ -27,7 +27,7 @@ import {
 import { fetchThread, type ThreadInfo } from "./github/thread.js";
 import { parseMemory, type MemoryTurn } from "./github/memory.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { createModel } from "./agent/model.js";
+import { createModel, requireProviderId } from "./agent/model.js";
 import { loadMcpTools, type McpHandle } from "./agent/mcp.js";
 import { prepareDockerImage } from "./agent/shellExec.js";
 import { buildRunBranchSuffix } from "./github/ops.js";
@@ -321,7 +321,12 @@ async function run(): Promise<void> {
     const apiKey = resolveProviderApiKey();
     const modelFor = (modelSpec: string) => {
       const { provider, name } = normalizeModel(modelSpec);
-      return createModel({ provider, model: name, apiKey, baseUrl: config.baseUrl });
+      return createModel({
+        provider: requireProviderId(provider),
+        model: name,
+        apiKey,
+        baseUrl: config.baseUrl,
+      });
     };
     // Prefer the primary model; if construction fails and a fallback is
     // configured, swap once and continue (keeps multi-provider workflows resilient).

@@ -8,11 +8,15 @@ const RESERVED_SUBAGENT_NAMES = new Set(["general-purpose"]);
 const SUBAGENT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const SKILL_ROOT = "/.deepagents/skills/";
 
+/** Severity vocabulary for a specialist's structured findings. Distinct from review comments. */
+export const SPECIALIST_FINDING_SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+export type SpecialistFindingSeverity = (typeof SPECIALIST_FINDING_SEVERITIES)[number];
+
 const findingsResponseFormat = z.object({
   summary: z.string(),
   findings: z.array(
     z.object({
-      severity: z.enum(["critical", "high", "medium", "low", "info"]),
+      severity: z.enum(SPECIALIST_FINDING_SEVERITIES),
       title: z.string(),
       detail: z.string(),
       file: z.string().optional(),
@@ -183,8 +187,12 @@ export function resolveSubagents(
         throw new Error(`subagents.${config.name} references unavailable MCP tool "${name}".`);
       return tool;
     });
-    if (config.model && !modelFor) {
-      throw new Error(`subagents.${config.name} configured a model without a model factory.`);
+    let model: BaseChatModel | undefined;
+    if (config.model) {
+      if (!modelFor) {
+        throw new Error(`subagents.${config.name} configured a model without a model factory.`);
+      }
+      model = modelFor(config.model);
     }
     const permissions = subagentPermissions(parentPermissions, config.filesystemPermissions);
     return {
@@ -192,7 +200,7 @@ export function resolveSubagents(
       description: config.description,
       systemPrompt: config.systemPrompt,
       ...(tools.length ? { tools } : {}),
-      ...(config.model ? { model: modelFor!(config.model) } : {}),
+      ...(model ? { model } : {}),
       ...(config.skills
         ? { skills: config.skills }
         : inheritedSkills

@@ -12,6 +12,9 @@ export type SupportedEventName =
   | "schedule"
   | "workflow_run";
 
+/** A supported webhook name, or `other` after `parseEventName` rejects the rest. */
+export type ParsedEventName = SupportedEventName | "other";
+
 /**
  * Execution mode resolved from the event:
  *  - "agent": implement a change (edit files → branch/PR).
@@ -22,7 +25,7 @@ export type Mode = "agent" | "review" | "noop";
 
 /** Normalized, provider-agnostic view of the triggering GitHub event. */
 export interface GitHubContext {
-  eventName: string;
+  eventName: ParsedEventName;
   eventAction?: string;
   owner: string;
   repo: string;
@@ -57,8 +60,33 @@ export interface GitHubContext {
   payload: unknown;
 }
 
-/** Parsed and normalized action inputs. */
-export interface Config {
+/** Container network for the shell sandbox and for sandboxed stdio MCP servers. */
+export type ShellNetwork = "none" | "bridge";
+
+/**
+ * Where model-directed shell commands run. `docker` always carries an image.
+ * `none` is the workflow accepting the runner as the boundary. `auto` means no
+ * image was configured, so runs driven by outside input are refused. `none`
+ * wins over a configured image; `auto` promotes to `docker` when an image is set.
+ */
+export type ShellSandboxConfig =
+  | {
+      shellSandbox: "auto" | "none";
+      shellSandboxImage?: string;
+      shellSandboxNetwork: ShellNetwork;
+      /** Container network for stdio MCP servers under `shellSandbox: "docker"`. */
+      mcpSandboxNetwork: ShellNetwork;
+    }
+  | {
+      shellSandbox: "docker";
+      shellSandboxImage: string;
+      shellSandboxNetwork: ShellNetwork;
+      /** Container network for stdio MCP servers under `shellSandbox: "docker"`. */
+      mcpSandboxNetwork: ShellNetwork;
+    };
+
+/** Action inputs other than the shell-sandbox discriminant. */
+export interface ConfigBase {
   triggerPhrase: string;
   /** Explicit prompt for workflow_dispatch (bypasses the phrase). */
   prompt?: string;
@@ -134,18 +162,6 @@ export interface Config {
   /** Immutable protected paths plus workflow-owner extensions that can never be published. */
   protectedPaths: string[];
   shellTimeoutSeconds: number;
-  /**
-   * Where model-directed shell commands run. `"none"` is the workflow accepting
-   * the runner as the boundary; `"auto"` means no image was configured, so runs
-   * driven by outside input are refused.
-   */
-  shellSandbox: "auto" | "none" | "docker";
-  /** Container image for `shellSandbox: "docker"`; required in that mode. */
-  shellSandboxImage?: string;
-  /** Container network for `shellSandbox: "docker"`. */
-  shellSandboxNetwork: "none" | "bridge";
-  /** Container network for stdio MCP servers under `shellSandbox: "docker"`. */
-  mcpSandboxNetwork: "none" | "bridge";
   /** Minimum interval between tracking-comment edits, ms. */
   commentDebounceMs: number;
   /** Abort the run once estimated spend reaches this many USD (needs a known model price). */
@@ -159,6 +175,9 @@ export interface Config {
   /** Stop repeated identical tool calls that make no canonical todo progress. */
   maxRepeatedToolCalls: number;
 }
+
+/** Parsed action inputs. The sandbox half is a discriminant, so docker always has an image. */
+export type Config = ConfigBase & ShellSandboxConfig;
 
 /** Token usage for a run. */
 export interface TokenUsage {
