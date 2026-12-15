@@ -33,6 +33,12 @@ inputs:
       'bedrock:anthropic.claude-3-5-sonnet-20241022-v2:0', 'openai-compatible:llama-3.1-70b'.
     required: false
     default: "claude-sonnet-5"
+  engine:
+    description: >-
+      Agent harness that drives the model. Only 'deepagents' (LangChain Deep Agents) is available
+      today; the control plane (gating, sandbox, landing) is the same for every engine. See docs/engines.md.
+    required: false
+    default: "deepagents"
   fallback_model:
     description: >-
       Optional provider-prefixed model used when the primary model fails to initialize
@@ -320,6 +326,7 @@ runs:
         INPUT_TASK: ${{ inputs.task }}
         INPUT_AUTO_REVIEW_ON: ${{ inputs.auto_review_on }}
         INPUT_MODEL: ${{ inputs.model }}
+        INPUT_ENGINE: ${{ inputs.engine }}
         INPUT_FALLBACK_MODEL: ${{ inputs.fallback_model }}
         INPUT_BASE_URL: ${{ inputs.base_url }}
         INPUT_ALLOW_AUTOMATION_ACTORS: ${{ inputs.allow_automation_actors }}

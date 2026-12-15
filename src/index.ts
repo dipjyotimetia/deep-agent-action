@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { loadConfig, normalizeModel, resolveProviderApiKey } from "./config.js";
+import { loadConfig } from "./config.js";
 import { loadRepoConfig } from "./config/repoConfig.js";
 import { parseContext } from "./github/context.js";
 import { detectMode, isReviewRequest, isReviewAndFixRequest } from "./modes/detector.js";
@@ -26,9 +26,8 @@ import {
 } from "./github/comments.js";
 import { fetchThread, type ThreadInfo } from "./github/thread.js";
 import { parseMemory, type MemoryTurn } from "./github/memory.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { createModel, requireProviderId } from "./agent/model.js";
-import { loadMcpTools, type McpHandle } from "./agent/mcp.js";
+import { createEngine } from "./engine/index.js";
+import type { AgentEngine } from "./engine/types.js";
 import { prepareDockerImage } from "./agent/shellExec.js";
 import { buildRunBranchSuffix } from "./github/ops.js";
 import { runImplement } from "./flows/implement.js";
@@ -273,7 +272,7 @@ async function run(): Promise<void> {
   const url = runUrl(ctx);
   const branchSuffix = buildRunBranchSuffix();
 
-  let mcp: McpHandle | undefined;
+  let engine: AgentEngine | undefined;
   const artifactDir = mkdtempSync(
     join(process.env.RUNNER_TEMP || tmpdir(), "deep-agent-artifacts-"),
   );
@@ -303,47 +302,29 @@ async function run(): Promise<void> {
       renderBody({ status: "working", instruction, runUrl: url }),
     );
 
-    // M2: only implement mode has a shell or MCP tools. Started inside the `try` so
-    // the `finally` closes them, and nothing can leave a server keeping the action
-    // alive. The isolation check comes first: stdio servers start on the same host.
+    // M2: only implement mode has a shell or MCP tools. The isolation check comes
+    // first: stdio MCP servers start on the same host.
+    let docker: string | undefined;
     if (mode === "agent") {
       assertShellIsolation(config, ctx);
-      const docker = config.shellSandbox === "docker" ? config.shellSandboxImage : undefined;
+      docker = config.shellSandbox === "docker" ? config.shellSandboxImage : undefined;
       if (docker) await prepareDockerImage(docker);
-      mcp = await loadMcpTools(
-        config.mcpConfig,
-        docker
-          ? { image: docker, network: config.mcpSandboxNetwork, workspace: rootDir }
-          : undefined,
-      );
     }
 
-    const apiKey = resolveProviderApiKey();
-    const modelFor = (modelSpec: string) => {
-      const { provider, name } = normalizeModel(modelSpec);
-      return createModel({
-        provider: requireProviderId(provider),
-        model: name,
-        apiKey,
-        baseUrl: config.baseUrl,
-      });
-    };
-    // Prefer the primary model; if construction fails and a fallback is
-    // configured, swap once and continue (keeps multi-provider workflows resilient).
-    let activeModelSpec = config.model;
-    let activeModel: BaseChatModel;
-    try {
-      activeModel = modelFor(activeModelSpec);
-    } catch (err) {
-      if (!config.fallbackModel) throw err;
-      core.warning(
-        `Primary model ${activeModelSpec} failed to initialize (${err instanceof Error ? err.message : err}); falling back to ${config.fallbackModel}.`,
-      );
-      activeModelSpec = config.fallbackModel;
-      activeModel = modelFor(activeModelSpec);
-      record.model = activeModelSpec;
-    }
-    core.debug(`mode=${mode} model=${activeModelSpec} applyFixes=${applyFixes}`);
+    // The engine builds its model (with any fallback) and starts its tools. Created
+    // inside the `try` so the `finally` closes it, and nothing it started can keep
+    // the action alive.
+    engine = await createEngine({
+      config,
+      mode,
+      ...(docker
+        ? { mcpSandbox: { image: docker, network: config.mcpSandboxNetwork, workspace: rootDir } }
+        : {}),
+    });
+    if (engine.modelSpec !== config.model) record.model = engine.modelSpec;
+    core.debug(
+      `mode=${mode} engine=${engine.id} model=${engine.modelSpec} applyFixes=${applyFixes}`,
+    );
     core.endGroup();
 
     const flow = {
@@ -353,8 +334,7 @@ async function run(): Promise<void> {
       token: tokenResult.token,
       tokenSource: tokenResult.source,
       appSlug: tokenResult.appSlug,
-      model: activeModel,
-      modelFor,
+      engine,
       instruction,
       repoConfig,
       config,
@@ -362,7 +342,6 @@ async function run(): Promise<void> {
       commentId,
       url,
       branchSuffix,
-      mcpTools: mcp?.tools ?? [],
       renderBody,
       priorMemory,
       threadContext: thread.context,
@@ -418,7 +397,7 @@ async function run(): Promise<void> {
     await emitOutputs(record);
     core.setFailed(`Deep Agent run failed: ${message}`);
   } finally {
-    await mcp?.close().catch(() => {});
+    await engine?.close().catch(() => {});
     rmSync(artifactDir, { recursive: true, force: true });
   }
 }

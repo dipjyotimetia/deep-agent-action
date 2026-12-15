@@ -72,7 +72,7 @@ describe("runAgentStream", () => {
       },
     );
 
-    expect(result.todos).toEqual([{ content: "step 1", status: "completed" }]);
+    expect(result.plan).toEqual([{ content: "step 1", status: "completed" }]);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.at(-1)).toEqual([{ content: "step 1", status: "completed" }]);
   });
@@ -80,7 +80,7 @@ describe("runAgentStream", () => {
   test("normalizes a todo status outside the harness's set to pending", async () => {
     const chunks = [{ todos: [{ content: "odd", status: "blocked" }], messages: [] }];
     const result = await runAgentStream(fakeAgent(chunks), {}, opts);
-    expect(result.todos).toEqual([{ content: "odd", status: "pending" }]);
+    expect(result.plan).toEqual([{ content: "odd", status: "pending" }]);
   });
 
   test("reports typed tool activity without duplicating streamed state", async () => {
@@ -385,7 +385,7 @@ describe("runAgentStream", () => {
     const result = await runAgentStream(agent, {}, opts);
     expect(result.stopped).toBe("stalled");
     expect(result.stopDetail).toContain("recursion ceiling");
-    expect(result.todos).toEqual([{ content: "partial work", status: "in_progress" }]);
+    expect(result.plan).toEqual([{ content: "partial work", status: "in_progress" }]);
   });
 
   test("recursionLimit: passed through to the stream config", async () => {

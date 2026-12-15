@@ -2,65 +2,29 @@ import { isAIMessage, isBaseMessage } from "@langchain/core/messages";
 import type { BaseMessage, MessageContent } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import type { Todo } from "langchain";
-import type { StopReason, TokenUsage } from "../types.js";
+import {
+  isPlanStatus,
+  type EngineActivity,
+  type EngineRunOptions,
+  type EngineRunResult,
+  type PlanItem,
+} from "../engine/types.js";
+import type { TokenUsage } from "../types.js";
 import { BudgetMeter } from "./budget.js";
-import type { BudgetLimits } from "./cost.js";
 
-/** Statuses the harness's `write_todos` tool accepts (langchain's `Todo["status"]`). */
-export const TODO_STATUSES = [
-  "pending",
-  "in_progress",
-  "completed",
-] as const satisfies readonly Todo["status"][];
+export type { BudgetOptions } from "../engine/types.js";
 
-/** Narrow untrusted input (stream state, stored memory) to a harness todo status. */
-export function isTodoStatus(value: unknown): value is Todo["status"] {
-  return (TODO_STATUSES as readonly unknown[]).includes(value);
-}
+// The harness's `write_todos` items are the engine contract's plan items: if an
+// upstream release changes either shape, this stops compiling.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const todoIsPlanItem: Same<Todo, PlanItem> = true;
+void todoIsPlanItem;
 
-export interface StreamResult<TResponse = unknown> {
-  todos: Todo[];
-  summary: string;
-  tokens: TokenUsage;
-  /** Set when the run was aborted early by a budget, runtime, or loop ceiling. */
-  stopped?: StopReason;
-  /** Safe, human-readable explanation for a deliberate stalled stop. */
-  stopDetail?: string;
-  /** Deduplicated tool activity observed across main and subagent streams. */
-  activities: StreamActivity[];
-  /** Estimated spend across all models, when every metered call could be priced. */
-  costUsd?: number;
-  /**
-   * The main agent's `responseFormat` result, when one was configured and produced.
-   * Callers that know the schema pass it as `TResponse`; the stream itself only
-   * observes `unknown` and review mode parses before trusting the value.
-   */
-  structuredResponse?: TResponse;
-}
-
-export interface StreamActivity {
-  type: "tool_call" | "tool_result";
-  name: string;
-  namespace: string[];
-  /** Provider/tool-call id used to distinguish repeated calls in one namespace. */
-  id?: string;
-}
-
+/** One deepagents run's outcome, in the engine contract's terms. */
+export type StreamResult<TResponse = unknown> = EngineRunResult<TResponse>;
+export type StreamActivity = EngineActivity;
 /** Ceilings and progress hooks for one `runAgentStream` call. */
-export interface RunAgentStreamOptions {
-  threadId: string;
-  onProgress?: (todos: Todo[]) => Promise<void> | void;
-  onActivity?: (activity: StreamActivity) => Promise<void> | void;
-  debounceMs: number;
-  /** When set, meter token spend and abort the run if a ceiling is crossed. */
-  budget?: BudgetOptions;
-  /** When set, abort the run once it has been streaming this long. */
-  maxRuntimeMs?: number;
-  /** Max agent super-steps per run (defaulted by `loadConfig`). */
-  recursionLimit: number;
-  /** Abort repeated identical tool calls that make no canonical todo progress. */
-  maxRepeatedToolCalls?: number;
-}
+export type RunAgentStreamOptions = EngineRunOptions;
 
 /** The options `runAgentStream` passes to the graph's `stream`. */
 export type AgentStreamOptions = Partial<RunnableConfig> & {
@@ -78,11 +42,6 @@ export interface StreamableAgent<Input> {
     input: Input,
     options: AgentStreamOptions,
   ): AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
-}
-
-/** Budget ceiling for a run, plus the model used to price tokens. */
-export interface BudgetOptions extends BudgetLimits {
-  model: string;
 }
 
 /** Coerce LangChain message content (string | array of parts) to plain text. */
@@ -104,13 +63,13 @@ function extractState(item: unknown): { namespace: unknown[]; state: unknown } {
   return { namespace: [], state: item };
 }
 
-function mapTodos(raw: unknown): Todo[] {
+function mapTodos(raw: unknown): PlanItem[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((t: unknown) => {
     const r = (t ?? {}) as { content?: unknown; status?: unknown };
     return {
       content: String(r.content ?? ""),
-      status: isTodoStatus(r.status) ? r.status : "pending",
+      status: isPlanStatus(r.status) ? r.status : "pending",
     };
   });
 }
@@ -202,7 +161,7 @@ export async function runAgentStream<Input>(
   input: Input,
   options: RunAgentStreamOptions,
 ): Promise<StreamResult<unknown>> {
-  let todos: Todo[] = [];
+  let todos: PlanItem[] = [];
   let todosKey = "";
   let finalMessages: BaseMessage[] = [];
   let lastMirrorKey = "";
@@ -330,7 +289,7 @@ export async function runAgentStream<Input>(
   };
   const costUsd = meter.costUsd;
   return {
-    todos,
+    plan: todos,
     summary: lastAiText(finalMessages),
     tokens,
     stopped: meter.stopped ?? (timedOut ? "timeout" : stalled ? "stalled" : undefined),

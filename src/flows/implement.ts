@@ -1,7 +1,6 @@
 import * as core from "@actions/core";
-import { buildAgent } from "../agent/createAgent.js";
 import { buildSystemPrompt, buildUserMessage } from "../agent/prompt.js";
-import type { StreamResult } from "../agent/stream.js";
+import type { EngineRunResult } from "../engine/types.js";
 import { githubServerUrl } from "../github/client.js";
 import { isUntrustedPrHead } from "../github/fork.js";
 import { appendTurn, buildMemoryContext } from "../github/memory.js";
@@ -20,7 +19,7 @@ import {
   createShellRunner,
   landChangesForRun,
   postFinalComment,
-  streamIntoRecord,
+  runIntoRecord,
   systemPromptFor,
   type FlowParams,
 } from "./shared.js";
@@ -56,50 +55,33 @@ export async function runImplement(p: FlowParams): Promise<void> {
   const shell = createShellRunner(config, rootDir);
   await shell.prepare();
 
-  const agent = buildAgent({
-    model: p.model,
-    modelSpec: config.model,
+  // "continue"/"resume" seeds the prior turn's incomplete plan directly into
+  // the agent's initial state, so it picks up where it left off instead of
+  // starting over.
+  const resume = isResumeRequest(instruction);
+  const resumePlan = resume ? p.priorMemory.at(-1)?.openTodos : undefined;
+
+  const task = {
     rootDir,
-    mode: "implement",
     systemPrompt: systemPromptFor(p, buildSystemPrompt(ctx, { isPRMode })),
-    harnessProfile: config.harnessProfile,
-    filesystemPermissions: config.filesystemPermissions,
-    allowedCommands: config.allowedCommands,
-    deniedCommands: config.deniedCommands,
-    shellTimeoutSeconds: config.shellTimeoutSeconds,
+    userMessage: buildUserMessage(
+      instruction,
+      ctx,
+      buildMemoryContext(p.priorMemory, { resume }),
+      p.threadContext,
+    ),
     toolCallRecord: record.toolCalls,
-    extraTools: p.mcpTools,
-    subagents: config.subagents,
-    subagentModelFor: p.modelFor,
-    shellRunner: shell,
     trustRepoGuidance: !isUntrustedPrHead(ctx),
     artifactDir: p.artifactDir,
-  });
-
-  // "continue"/"resume" seeds the prior turn's incomplete todo list directly
-  // into the agent's initial state, so the plan picks up where it left off
-  // instead of starting over.
-  const resume = isResumeRequest(instruction);
-  const resumeTodos = resume ? p.priorMemory.at(-1)?.openTodos : undefined;
+    shellRunner: shell,
+    ...(resumePlan?.length ? { resumePlan } : {}),
+  };
 
   const landArgs = { isPRMode, instruction, branchSuffix, continuingBranch, baseBranch };
 
-  let result: StreamResult;
+  let result: EngineRunResult;
   try {
-    result = await streamIntoRecord(p, agent, {
-      messages: [
-        {
-          role: "user",
-          content: buildUserMessage(
-            instruction,
-            ctx,
-            buildMemoryContext(p.priorMemory, { resume }),
-            p.threadContext,
-          ),
-        },
-      ],
-      ...(resumeTodos?.length ? { todos: resumeTodos } : {}),
-    });
+    result = await runIntoRecord(p, (options) => p.engine.implement(task, options));
   } catch (err) {
     // A provider or infrastructure failure shouldn't discard finished edits:
     // propose them for review, then report the original failure.

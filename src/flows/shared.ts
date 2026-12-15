@@ -1,20 +1,16 @@
 import * as core from "@actions/core";
 import { DockerShellRunner, LocalShellRunner, type ShellRunner } from "../agent/shellExec.js";
 import { buildShellEnv } from "../agent/env.js";
-import {
-  SHELL_MAX_OUTPUT_BYTES,
-  type buildAgent,
-  type BuildAgentOptions,
-} from "../agent/createAgent.js";
+import { SHELL_MAX_OUTPUT_BYTES } from "../agent/createAgent.js";
 import { estimateCostUsd } from "../agent/cost.js";
-import type { Todo } from "langchain";
-import {
-  runAgentStream,
-  type BudgetOptions,
-  type StreamActivity,
-  type StreamResult,
-  type StreamableAgent,
-} from "../agent/stream.js";
+import type {
+  AgentEngine,
+  BudgetOptions,
+  EngineActivity,
+  EngineRunOptions,
+  EngineRunResult,
+  PlanItem,
+} from "../engine/types.js";
 import type { RepoConfig } from "../config/repoConfig.js";
 import type { Octokit } from "../github/client.js";
 import { updateTrackingComment, type TrackingState } from "../github/comments.js";
@@ -34,8 +30,6 @@ import { assertPublishableChanges } from "../github/protectedPaths.js";
 import { withTaskSystemPrompt } from "../modes/tasks.js";
 import type { Config, GitHubContext, RunRecord } from "../types.js";
 
-type Model = Parameters<typeof buildAgent>[0]["model"];
-
 /** Everything a flow needs from the gated pipeline in `index.ts`. */
 export interface FlowParams {
   octokit: Octokit;
@@ -43,16 +37,14 @@ export interface FlowParams {
   rootDir: string;
   token: string;
   tokenSource: "app" | "github_token";
-  model: Model;
-  /** Static-provider model factory for configured specialist overrides. */
-  modelFor: (modelSpec: string) => Model;
+  /** The prepared agent engine; it owns the model and its tools. */
+  engine: AgentEngine;
   instruction: string;
   repoConfig: RepoConfig;
   config: Config;
   record: RunRecord;
   commentId: number | undefined;
   url: string;
-  mcpTools: Extract<BuildAgentOptions, { mode: "implement" }>["extraTools"];
   /** Renders a tracking-comment body, re-embedding the thread memory block. */
   renderBody: (state: TrackingState) => string;
   /** Prior turns on this thread, fed back as context and appended to on success. */
@@ -130,8 +122,8 @@ export function createShellRunner(config: Config, rootDir: string): ShellRunner 
   return new LocalShellRunner(options);
 }
 
-/** Options shared by every `runAgentStream` call, wired to the tracking comment. */
-function streamOptions(p: FlowParams) {
+/** Ceilings and hooks for every engine run, wired to the tracking comment. */
+function runOptions(p: FlowParams): EngineRunOptions {
   const { config, ctx } = p;
   const budget: BudgetOptions = {
     model: config.model,
@@ -150,17 +142,16 @@ function streamOptions(p: FlowParams) {
   };
 }
 
-/** Run the agent and copy its outcome onto the run record. */
-export async function streamIntoRecord<Input>(
+/** Run one engine task and copy its outcome onto the run record. */
+export async function runIntoRecord(
   p: FlowParams,
-  agent: StreamableAgent<Input>,
-  input: Input,
-): Promise<StreamResult> {
-  const result = await runAgentStream(agent, input, streamOptions(p));
+  run: (options: EngineRunOptions) => Promise<EngineRunResult>,
+): Promise<EngineRunResult> {
+  const result = await run(runOptions(p));
   const { record, config } = p;
   record.tokens = result.tokens;
   record.costUsd = result.costUsd ?? estimateCostUsd(config.model, result.tokens);
-  record.plan = result.todos;
+  record.plan = result.plan;
   record.stopReason = result.stopped;
   record.stopDetail = result.stopDetail;
   record.activities = result.activities;
@@ -183,7 +174,7 @@ async function mirror(p: FlowParams, state: TrackingState): Promise<void> {
 }
 
 /** Reflect the agent's plan into the tracking comment. */
-function mirrorProgress(p: FlowParams): (todos: Todo[]) => Promise<void> {
+function mirrorProgress(p: FlowParams): (todos: PlanItem[]) => Promise<void> {
   return async (todos) => {
     p.record.plan = todos;
     await mirror(p, { status: "working", instruction: p.instruction, todos, runUrl: p.url });
@@ -191,7 +182,7 @@ function mirrorProgress(p: FlowParams): (todos: Todo[]) => Promise<void> {
 }
 
 /** Record typed activity and occasionally mirror the latest event to GitHub. */
-function mirrorActivity(p: FlowParams): (activity: StreamActivity) => Promise<void> {
+function mirrorActivity(p: FlowParams): (activity: EngineActivity) => Promise<void> {
   let lastMirrorAt = 0;
   return async (activity) => {
     p.record.activities ??= [];

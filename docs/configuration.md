@@ -31,6 +31,7 @@ All inputs are optional. Source of truth: [`action.yml`](../action.yml).
 | Input            | Default           | Notes                                                                                                      |
 | ---------------- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
 | `model`          | `claude-sonnet-5` | Optionally provider-prefixed (`openai:gpt-5`). See [providers.md](providers.md).                           |
+| `engine`         | `deepagents`      | Agent harness that drives the model. Only `deepagents` today; see [engines.md](engines.md).                |
 | `fallback_model` | —                 | Optional provider-prefixed model used when the primary model fails to initialize.                          |
 | `base_url`       | —                 | Required for the `openai-compatible` provider; ignored otherwise.                                          |
 

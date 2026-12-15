@@ -112,7 +112,7 @@ describe("implement mode tool surface", () => {
       { ...input, todos: [{ content: "left over", status: "pending" }] },
       streamOpts,
     );
-    expect(result.todos).toEqual([{ content: "left over", status: "pending" }]);
+    expect(result.plan).toEqual([{ content: "left over", status: "pending" }]);
   });
 
   test("the agent's plan reaches the stream result", async () => {
@@ -120,7 +120,7 @@ describe("implement mode tool surface", () => {
       () => toolCall("write_todos", { todos: [{ content: "plan", status: "in_progress" }] }, "t"),
     ]);
     const result = await runAgentStream(agent, input, streamOpts);
-    expect(result.todos).toEqual([{ content: "plan", status: "in_progress" }]);
+    expect(result.plan).toEqual([{ content: "plan", status: "in_progress" }]);
   });
 });
 

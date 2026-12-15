@@ -88,6 +88,8 @@ export type ShellSandboxConfig =
 /** Action inputs other than the shell-sandbox discriminant. */
 export interface ConfigBase {
   triggerPhrase: string;
+  /** Agent harness that drives the model (see docs/engines.md). */
+  engine: import("./engine/types.js").EngineId;
   /** Explicit prompt for workflow_dispatch (bypasses the phrase). */
   prompt?: string;
   /**
@@ -205,7 +207,7 @@ export interface RunRecord {
   mode: Mode;
   model: string;
   instruction?: string;
-  plan: import("langchain").Todo[];
+  plan: import("./engine/types.js").PlanItem[];
   toolCalls: ToolCallRecord[];
   filesChanged: string[];
   prUrl?: string;
@@ -227,5 +229,5 @@ export interface RunRecord {
   /** Safe detail for a stalled stop; never contains raw tool arguments. */
   stopDetail?: string;
   /** Deduplicated tool/subagent activity observed during the run. */
-  activities?: import("./agent/stream.js").StreamActivity[];
+  activities?: import("./engine/types.js").EngineActivity[];
 }

@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import type { Config, ConfigBase, ShellNetwork, ShellSandboxConfig } from "./types.js";
 import { parseFilesystemPermissions, parseHarnessProfile } from "./agent/policy.js";
 import { parseSubagents } from "./agent/subagents.js";
+import { DEFAULT_ENGINE, ENGINE_IDS, isEngineId, type EngineId } from "./engine/types.js";
 import { DEFAULT_PROTECTED_PATHS, parseProtectedPaths } from "./github/protectedPaths.js";
 import { DEFAULT_TRIAGE_LABELS, type TriageLabels } from "./modes/triage.js";
 import { parseTask } from "./modes/tasks.js";
@@ -225,6 +226,15 @@ function configWithSandbox(fields: ConfigBase, sandbox: ShellSandboxConfig): Con
   return { ...fields, ...sandbox };
 }
 
+/** Validate the `engine` input; empty means the default engine. */
+export function parseEngine(raw: string | undefined): EngineId {
+  const value = raw?.trim().toLowerCase() || DEFAULT_ENGINE;
+  if (!isEngineId(value)) {
+    throw new Error(`Unknown engine "${raw}". Supported engines: ${ENGINE_IDS.join(", ")}.`);
+  }
+  return value;
+}
+
 /** Load and normalize action inputs from the environment. */
 export function loadConfig(): Config {
   const allowedCommands = parseList(core.getInput("allowed_commands"));
@@ -234,6 +244,7 @@ export function loadConfig(): Config {
 
   const fields: ConfigBase = {
     triggerPhrase: core.getInput("trigger_phrase") || "@agent",
+    engine: parseEngine(core.getInput("engine")),
     prompt: core.getInput("prompt") || undefined,
     task: parseTask(core.getInput("task") || undefined),
     autoReviewOn: parseList(core.getInput("auto_review_on")),

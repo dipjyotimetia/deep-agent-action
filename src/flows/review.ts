@@ -1,6 +1,5 @@
-import { buildAgent } from "../agent/createAgent.js";
 import { buildReviewSystemPrompt, buildReviewUserMessage } from "../agent/prompt.js";
-import type { StreamResult } from "../agent/stream.js";
+import type { EngineRunResult } from "../engine/types.js";
 import { isUntrustedPrHead } from "../github/fork.js";
 import { buildMemoryContext, appendTurn } from "../github/memory.js";
 import { captureGitTrust, checkoutPrHead } from "../github/ops.js";
@@ -16,7 +15,7 @@ import {
   assertVerifiedCommitsAuth,
   landChangesForRun,
   postFinalComment,
-  streamIntoRecord,
+  runIntoRecord,
   systemPromptFor,
   type FlowParams,
 } from "./shared.js";
@@ -26,7 +25,7 @@ import {
  * someone looked at the change, so a run that returned none fails visibly rather
  * than posting an empty review that reads as approval.
  */
-export function reviewFromResult(result: StreamResult<unknown>): ReviewResult {
+export function reviewFromResult(result: EngineRunResult<unknown>): ReviewResult {
   if (result.structuredResponse === undefined) {
     const why = result.stopped
       ? `it stopped early (${result.stopDetail ?? result.stopped})`
@@ -56,35 +55,20 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
   const gitTrust = p.applyFixes ? captureGitTrust(rootDir) : undefined;
 
   const files = await fetchPrFiles(octokit, ctx);
-  const agent = buildAgent({
-    model: p.model,
-    modelSpec: config.model,
+  const task = {
     rootDir,
-    mode: "review",
     systemPrompt: systemPromptFor(p, buildReviewSystemPrompt(ctx)),
-    harnessProfile: config.harnessProfile,
-    filesystemPermissions: config.filesystemPermissions,
-    allowedCommands: config.allowedCommands,
-    deniedCommands: config.deniedCommands,
-    shellTimeoutSeconds: config.shellTimeoutSeconds,
+    userMessage: buildReviewUserMessage(
+      instruction,
+      files,
+      buildMemoryContext(p.priorMemory),
+      p.threadContext,
+    ),
     toolCallRecord: record.toolCalls,
     trustRepoGuidance: !isUntrustedPrHead(ctx),
     artifactDir: p.artifactDir,
-  });
-
-  const result = await streamIntoRecord(p, agent, {
-    messages: [
-      {
-        role: "user",
-        content: buildReviewUserMessage(
-          instruction,
-          files,
-          buildMemoryContext(p.priorMemory),
-          p.threadContext,
-        ),
-      },
-    ],
-  });
+  };
+  const result = await runIntoRecord(p, (options) => p.engine.review(task, options));
   const review = reviewFromResult(result);
 
   let unhandled = review.findings;

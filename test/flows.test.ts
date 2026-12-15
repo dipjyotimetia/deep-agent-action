@@ -10,9 +10,11 @@ import { reviewFromResult } from "../src/flows/review.js";
 import {
   assertShellIsolation,
   createShellRunner,
-  streamIntoRecord,
+  runIntoRecord,
   type FlowParams,
 } from "../src/flows/shared.js";
+import { runAgentStream, type StreamableAgent } from "../src/agent/stream.js";
+import { createDeepAgentsEngine } from "../src/engine/deepagents.js";
 import { DockerShellRunner, LocalShellRunner } from "../src/agent/shellExec.js";
 import { DEFAULT_ALLOWED_COMMANDS, DEFAULT_DENIED_COMMANDS } from "../src/config.js";
 import type { Config, RunRecord } from "../src/types.js";
@@ -55,22 +57,28 @@ const config = {
   shellSandboxNetwork: "none",
 } as unknown as Config;
 
-function params(overrides: Partial<FlowParams> = {}): FlowParams {
+function params({
+  model = new ScriptedModel([]),
+  ...overrides
+}: Partial<FlowParams> & { model?: BaseChatModel } = {}): FlowParams {
   return {
     octokit: {} as FlowParams["octokit"],
     ctx: makeContext({ entityNumber: undefined }),
     rootDir: repo(),
     token: "test-token",
     tokenSource: "github_token",
-    model: new ScriptedModel([]) as BaseChatModel,
-    modelFor: () => new ScriptedModel([]),
+    engine: createDeepAgentsEngine({
+      config,
+      model,
+      modelSpec: config.model,
+      modelFor: () => new ScriptedModel([]),
+    }),
     instruction: "do it",
     repoConfig: {},
     config,
     record: record(),
     commentId: undefined,
     url: "https://example.invalid/run",
-    mcpTools: [],
     renderBody: () => "body",
     priorMemory: [],
     branchSuffix: "suffix",
@@ -89,7 +97,7 @@ afterEach(() => {
   else process.env.GITHUB_SERVER_URL = originalServer;
 });
 
-describe("streamIntoRecord", () => {
+describe("runIntoRecord", () => {
   test("a tracking-comment failure doesn't reach the agent run", async () => {
     const p = params({
       commentId: 1,
@@ -117,7 +125,7 @@ describe("streamIntoRecord", () => {
         };
       },
     };
-    const result = await streamIntoRecord(p, agent, {});
+    const result = await runIntoRecord(p, (options) => runAgentStream(agent, {}, options));
     expect(result.summary).toBe("ok");
     expect(p.record.plan).toEqual([{ content: "work", status: "completed" }]);
   });
@@ -139,7 +147,9 @@ describe("streamIntoRecord", () => {
         yield { messages: [new AIMessage("ok")] };
       },
     };
-    await streamIntoRecord(p, agent, {});
+    await runIntoRecord(p, (options) =>
+      runAgentStream(agent as StreamableAgent<unknown>, {}, options),
+    );
     expect(p.record.tokens).toEqual({ input: 1_000_000, output: 0 });
     expect(p.record.costUsd).toBe(3);
   });
@@ -147,7 +157,7 @@ describe("streamIntoRecord", () => {
 
 describe("reviewFromResult", () => {
   const base = {
-    todos: [],
+    plan: [],
     summary: "closing text",
     tokens: { input: 0, output: 0 },
     activities: [],

@@ -67,6 +67,12 @@ describe("composite action metadata", () => {
     expect(metadata.inputs.model!.default).toBe("claude-sonnet-5");
   });
 
+  test("exposes the engine input, defaulting to deepagents", () => {
+    const run = steps.find((step) => step.name === "Run Deep Agent");
+    expect(metadata.inputs.engine!.default).toBe("deepagents");
+    expect(run?.env?.INPUT_ENGINE).toBe("${{ inputs.engine }}");
+  });
+
   test("does not advertise inert bridge, HITL, or global review-mutation controls", () => {
     const run = steps.find((step) => step.name === "Run Deep Agent");
 

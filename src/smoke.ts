@@ -1,6 +1,8 @@
 import * as core from "@actions/core";
 import { createModel } from "./agent/model.js";
 import { buildAgent } from "./agent/createAgent.js";
+import { createDeepAgentsEngine } from "./engine/deepagents.js";
+import type { Config } from "./types.js";
 
 /**
  * Construct every provider model and both agent modes without any network call.
@@ -46,8 +48,14 @@ export async function smokeCheck(): Promise<void> {
   };
   const implement = buildAgent({ ...common, mode: "implement" });
   const review = buildAgent({ ...common, mode: "review" });
+  const engine = createDeepAgentsEngine({
+    config: { model: "anthropic:claude-sonnet-5" } as Config,
+    model: anthropic,
+    modelSpec: "anthropic:claude-sonnet-5",
+    modelFor: () => anthropic,
+  });
   core.info(
     `smoke ok: ${models.map((m) => m.constructor.name).join(",")} ` +
-      `implement=${typeof implement.stream} review=${typeof review.stream}`,
+      `implement=${typeof implement.stream} review=${typeof review.stream} engine=${engine.id}`,
   );
 }

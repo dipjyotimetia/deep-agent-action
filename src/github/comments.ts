@@ -1,7 +1,6 @@
 import type { Octokit } from "./client.js";
 import type { GitHubContext, RunStatus, StopReason, TokenUsage } from "../types.js";
-import type { Todo } from "langchain";
-import type { StreamActivity } from "../agent/stream.js";
+import type { EngineActivity, PlanItem } from "../engine/types.js";
 import { extractMemoryBlock, renderMemoryBlock, type MemoryTurn } from "./memory.js";
 import { truncateBody, GITHUB_COMMENT_MAX_CHARS } from "./text.js";
 
@@ -12,7 +11,7 @@ export const MARKER = "<!-- deep-agent:tracking -->";
 const STATUS_MARKER_RE = /<!-- deep-agent:status:([a-z]+) -->/;
 const STATUS_VALUES = ["working", "success", "skipped", "refused", "failed"] as const;
 
-function checkbox(status: Todo["status"]): string {
+function checkbox(status: PlanItem["status"]): string {
   if (status === "completed") return "- [x]";
   if (status === "in_progress") return "- [ ] ⏳";
   return "- [ ]";
@@ -27,7 +26,7 @@ export const STOP_LABELS: Record<StopReason, string> = {
 
 export interface TrackingState {
   status: RunStatus | "working";
-  todos?: Todo[];
+  todos?: PlanItem[];
   instruction?: string;
   prUrl?: string;
   branch?: string;
@@ -43,7 +42,7 @@ export interface TrackingState {
   /** Safe detail for a stalled stop; never includes raw tool arguments. */
   stopDetail?: string;
   /** Most recent typed tool/subagent activity, shown during a working run. */
-  activity?: StreamActivity;
+  activity?: EngineActivity;
   /** Per-thread turn history, stored as a hidden block for the next run to read. */
   memory?: MemoryTurn[];
 }

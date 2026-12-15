@@ -4,15 +4,14 @@
  * backend), and fed back as context on the next mention in the same issue/PR.
  */
 
-import type { Todo } from "langchain";
-import { isTodoStatus } from "../agent/stream.js";
+import { isPlanStatus, type PlanItem } from "../engine/types.js";
 
 export interface MemoryTurn {
   instruction: string;
   summary: string;
   prUrl?: string;
   /** Non-completed todos left over when this turn stopped incomplete, for resuming later. */
-  openTodos?: Todo[];
+  openTodos?: PlanItem[];
 }
 
 /** Most recent turns kept; older ones are dropped to bound comment growth. */
@@ -46,10 +45,10 @@ export function parseMemory(body: string | undefined): MemoryTurn[] {
         prUrl: typeof t.prUrl === "string" ? t.prUrl : undefined,
         openTodos: Array.isArray(t.openTodos)
           ? t.openTodos.filter(
-              (o: unknown): o is Todo =>
+              (o: unknown): o is PlanItem =>
                 !!o &&
                 typeof (o as { content?: unknown }).content === "string" &&
-                isTodoStatus((o as { status?: unknown }).status),
+                isPlanStatus((o as { status?: unknown }).status),
             )
           : undefined,
       }));
@@ -79,7 +78,7 @@ export function renderMemoryBlock(turns: MemoryTurn[]): string {
 }
 
 /** Non-completed todos, capped so a large plan can't bloat the memory block. */
-function capOpenTodos(todos: Todo[] | undefined): Todo[] | undefined {
+function capOpenTodos(todos: PlanItem[] | undefined): PlanItem[] | undefined {
   if (!todos) return undefined;
   const open = todos
     .filter((t) => t.status !== "completed")

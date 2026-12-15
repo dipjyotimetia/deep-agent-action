@@ -31,6 +31,10 @@ Hooks in `.claude/settings.json` back these up. A Stop hook runs `verify --quick
 
 `run()` in `index.ts` gates the event, then hands off to `flows/implement.ts` or `flows/review.ts`; `flows/shared.ts` holds what they share (streaming, comment mirroring, landing). The agent is sandwiched between gating (before) and landing (after); both are done by this control plane, never by the model.
 
+### Engine seam (`src/engine/`)
+
+Flows talk to the agent only through `AgentEngine` (`engine/types.ts`), chosen by the `engine` input from the registry in `engine/index.ts`. `deepagents` is the only engine; it owns model construction (with `fallback_model`), MCP, and the agent loop. A new engine must keep the invariants in `docs/engines.md`: above all, every command goes through the control plane's `ShellRunner`, and the engine never lands anything.
+
 ### Agent assembly (`src/agent/`)
 
 `recursionLimit` defaults to 150 as a run-level ceiling; the harness's own default (10,000) would let a confused agent run far longer.
