@@ -6,6 +6,7 @@
 export type SupportedEventName =
   | "issue_comment"
   | "pull_request_review_comment"
+  | "pull_request_review"
   | "issues"
   | "pull_request"
   | "workflow_dispatch"
@@ -22,6 +23,14 @@ export type ParsedEventName = SupportedEventName | "other";
  *  - "noop": nothing to do; exit cleanly.
  */
 export type Mode = "agent" | "review" | "noop";
+
+/** The diff position of an inline pull request review comment. */
+export interface ReviewCommentLocation {
+  path: string;
+  line?: number;
+  startLine?: number;
+  diffHunk?: string;
+}
 
 /** Normalized, provider-agnostic view of the triggering GitHub event. */
 export interface GitHubContext {
@@ -42,6 +51,11 @@ export interface GitHubContext {
    * `changes`). Lets an edit trigger only when it adds the trigger phrase.
    */
   previousTriggerText?: string;
+  /**
+   * Where an inline review comment that triggered the run sits in the diff, so
+   * "@agent fix this" knows what "this" is.
+   */
+  reviewCommentLocation?: ReviewCommentLocation;
   /** The id of the comment that triggered the run, when applicable. */
   commentId?: number;
   /** True when this is a PR review comment (uses the pulls review-comment API). */
@@ -50,6 +64,8 @@ export interface GitHubContext {
   prHeadRepoFullName?: string;
   prBaseRepoFullName?: string;
   prHeadRef?: string;
+  /** The PR's base branch, fetched alongside the head so the agent can diff against it. */
+  prBaseRef?: string;
   /** Labels on the issue/PR, used for maintainer gating of fork runs. */
   labels: string[];
   /** The label just added by this specific `labeled` event, if any. */

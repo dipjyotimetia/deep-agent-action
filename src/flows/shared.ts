@@ -30,6 +30,7 @@ import {
   landChanges,
   listChangedFiles,
   resolveBotIdentity,
+  resolveCoAuthor,
   restoreGitTrust,
   type GitTrustSnapshot,
   type LandResult,
@@ -275,6 +276,11 @@ export async function landChangesForRun(
   const landArgs = {
     ...args,
     requireApproval: args.requireApproval || isUntrustedPrHead(p.ctx),
+    details: {
+      summary: p.record.summary,
+      runUrl: p.url,
+      coAuthor: await resolveCoAuthor(p.octokit, p.ctx.actor),
+    },
   };
   if (p.config.verifiedCommits) {
     return landChangesVerified({

@@ -9,7 +9,12 @@ import type {
   WorkflowRun,
 } from "@octokit/webhooks-types";
 import type { context } from "@actions/github";
-import type { GitHubContext, ParsedEventName, SupportedEventName } from "../types.js";
+import type {
+  GitHubContext,
+  ParsedEventName,
+  ReviewCommentLocation,
+  SupportedEventName,
+} from "../types.js";
 
 /** The webhook event payload, as typed by @actions/github's context. */
 type WebhookPayload = (typeof context)["payload"];
@@ -18,6 +23,7 @@ type WebhookPayload = (typeof context)["payload"];
 const SUPPORTED_EVENTS = {
   issue_comment: true,
   pull_request_review_comment: true,
+  pull_request_review: true,
   issues: true,
   pull_request: true,
   workflow_dispatch: true,
@@ -58,16 +64,21 @@ export function parseContext(raw: RawContext): GitHubContext {
   const issue = payload.issue as Issue | undefined;
   const pr = payload.pull_request as PullRequest | undefined;
   const comment = payload.comment as IssueComment | PullRequestReviewComment | undefined;
+  const review = (payload as { review?: { body?: string | null } }).review;
 
   // Is this event attached to a pull request?
   const isPR =
-    Boolean(pr) || Boolean(issue?.pull_request) || eventName === "pull_request_review_comment";
+    Boolean(pr) ||
+    Boolean(issue?.pull_request) ||
+    eventName === "pull_request_review_comment" ||
+    eventName === "pull_request_review";
 
   const entityNumber: number | undefined = pr?.number ?? issue?.number;
 
   // Body that may carry the trigger phrase, by event.
   let triggerText: string | undefined;
   if (comment?.body) triggerText = comment.body;
+  else if (eventName === "pull_request_review") triggerText = review?.body ?? undefined;
   else if (eventName === "issues")
     triggerText = [issue?.title, issue?.body].filter(Boolean).join("\n\n");
   else if (eventName === "pull_request")
@@ -82,6 +93,8 @@ export function parseContext(raw: RawContext): GitHubContext {
   if (eventAction === "edited") {
     const changes = (payload as { changes?: EditChanges }).changes;
     if (comment) previousTriggerText = changes?.body?.from ?? comment.body ?? undefined;
+    else if (eventName === "pull_request_review")
+      previousTriggerText = changes?.body?.from ?? review?.body ?? undefined;
     else if (eventName === "issues" || eventName === "pull_request") {
       const entity = eventName === "issues" ? issue : pr;
       previousTriggerText = [
@@ -149,6 +162,7 @@ export function parseContext(raw: RawContext): GitHubContext {
     isPR: resolvedIsPR,
     triggerText,
     ...(previousTriggerText !== undefined ? { previousTriggerText } : {}),
+    ...(isPullRequestReviewComment && comment ? reviewLocation(comment) : {}),
     commentId: comment?.id,
     isPullRequestReviewComment,
     // Optional-chain throughout so a malformed payload degrades instead of
@@ -156,10 +170,29 @@ export function parseContext(raw: RawContext): GitHubContext {
     prHeadRepoFullName,
     prBaseRepoFullName,
     prHeadRef,
+    ...(pr?.base?.ref && eventName !== "workflow_run" ? { prBaseRef: pr.base.ref } : {}),
     labels,
     eventLabel,
     eventAssignee,
     workflowRunConclusion,
     payload,
+  };
+}
+
+/** The diff position of an inline review comment, when the payload has one. */
+function reviewLocation(comment: IssueComment | PullRequestReviewComment): {
+  reviewCommentLocation?: ReviewCommentLocation;
+} {
+  const c = comment as Partial<PullRequestReviewComment>;
+  if (typeof c.path !== "string" || !c.path) return {};
+  const line = c.line ?? c.original_line ?? undefined;
+  const startLine = c.start_line ?? c.original_start_line ?? undefined;
+  return {
+    reviewCommentLocation: {
+      path: c.path,
+      ...(typeof line === "number" ? { line } : {}),
+      ...(typeof startLine === "number" && startLine !== line ? { startLine } : {}),
+      ...(typeof c.diff_hunk === "string" && c.diff_hunk ? { diffHunk: c.diff_hunk } : {}),
+    },
   };
 }

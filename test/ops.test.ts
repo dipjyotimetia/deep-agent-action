@@ -6,6 +6,11 @@ import {
   explainGitHubError,
   isMissingRemoteBranchStatus,
   buildPrBody,
+  baseTrackingRef,
+  closesIssue,
+  deleteProposedBranches,
+  commitBody,
+  resolveCoAuthor,
   reuseExistingPr,
   stripCheckoutCredentials,
 } from "../src/github/ops.js";
@@ -203,32 +208,26 @@ describe("reuseExistingPr", () => {
     });
   });
 
-  test("reopens a closed (non-merged) PR and reuses it", async () => {
-    let reopenedWith: unknown;
+  test("never reopens a PR someone closed: only open PRs are looked up", async () => {
+    let listedWith: any;
+    let updated = false;
     const octokit = {
       rest: {
         pulls: {
-          list: async () => ({
-            data: [
-              { number: 7, state: "closed", merged_at: null, html_url: "https://github.com/x/7" },
-            ],
-          }),
-          update: async (args: unknown) => {
-            reopenedWith = args;
+          list: async (args: any) => {
+            listedWith = args;
+            // GitHub filters by state; a closed PR is not returned for state "open".
+            return { data: [] };
+          },
+          update: async () => {
+            updated = true;
           },
         },
       },
     } as any;
-    expect(await reuseExistingPr(octokit, ctx, "deep-agent/issue-12")).toEqual({
-      url: "https://github.com/x/7",
-      isDraft: false,
-    });
-    expect(reopenedWith).toEqual({
-      owner: "acme",
-      repo: "widgets",
-      pull_number: 7,
-      state: "open",
-    });
+    expect(await reuseExistingPr(octokit, ctx, "deep-agent/issue-12")).toBeUndefined();
+    expect(listedWith.state).toBe("open");
+    expect(updated).toBe(false);
   });
 
   test("ignores a merged PR (lets the caller open a new one)", async () => {
@@ -293,5 +292,86 @@ describe("stripCheckoutCredentials", () => {
     ).toThrow();
     expect(() => git(["config", "--local", "--get-all", "credential.helper"])).toThrow();
     expect(git(["remote", "get-url", "origin"]).trim()).toBe("https://github.com/acme/widgets.git");
+  });
+});
+
+describe("PR body and commit details", () => {
+  test("includes the agent's summary, closes the issue, and links the run", () => {
+    const ctx = makeContext({ eventName: "issue_comment", entityNumber: 12, isPR: false });
+    const body = buildPrBody(ctx, "fix it", {
+      summary: "Fixed the parser.",
+      runUrl: "https://github.com/acme/widgets/actions/runs/1",
+    });
+    expect(body).toContain("**What the agent did:**\n\nFixed the parser.");
+    expect(body).toContain("Closes #12");
+    expect(body).toContain("[Workflow run](https://github.com/acme/widgets/actions/runs/1)");
+  });
+
+  test("only issue-driven runs close something", () => {
+    expect(closesIssue(makeContext({ eventName: "issues", entityNumber: 3, isPR: false }))).toBe(
+      true,
+    );
+    expect(
+      closesIssue(makeContext({ eventName: "issue_comment", entityNumber: 3, isPR: true })),
+    ).toBe(false);
+    expect(
+      closesIssue(makeContext({ eventName: "workflow_dispatch", entityNumber: undefined })),
+    ).toBe(false);
+  });
+
+  test("credits the requester with their noreply address, never a bot", async () => {
+    const octokit = (data: any) =>
+      ({ rest: { users: { getByUsername: async () => ({ data }) } } }) as any;
+    const alice = await resolveCoAuthor(octokit({ login: "alice", id: 9, type: "User" }), "alice");
+    expect(alice).toEqual({ name: "alice", email: "9+alice@users.noreply.github.com" });
+    expect(commitBody({ coAuthor: alice })).toBe(
+      "Co-authored-by: alice <9+alice@users.noreply.github.com>",
+    );
+    expect(await resolveCoAuthor(octokit({ login: "x", id: 1, type: "Bot" }), "x")).toBeUndefined();
+    expect(await resolveCoAuthor(octokit({}), "dependabot[bot]")).toBeUndefined();
+    expect(commitBody({})).toBeUndefined();
+  });
+});
+
+describe("baseTrackingRef", () => {
+  test("maps a safe base branch to origin/<base> and refuses odd names", () => {
+    expect(baseTrackingRef("main")).toBe("refs/remotes/origin/main");
+    expect(baseTrackingRef("release/1.x")).toBe("refs/remotes/origin/release/1.x");
+    expect(baseTrackingRef("bad name")).toBeUndefined();
+    expect(baseTrackingRef(undefined)).toBeUndefined();
+  });
+});
+
+describe("deleteProposedBranches", () => {
+  test("deletes only this PR's proposed branches", async () => {
+    const deleted: string[] = [];
+    const octokit = {
+      rest: {
+        git: {
+          listMatchingRefs: async ({ ref }: any) => {
+            expect(ref).toBe("heads/deep-agent/proposed/12-");
+            return {
+              data: [
+                { ref: "refs/heads/deep-agent/proposed/12-100-1" },
+                { ref: "refs/heads/deep-agent/proposed/12-101-1" },
+              ],
+            };
+          },
+          deleteRef: async ({ ref }: any) => deleted.push(ref),
+        },
+      },
+    } as any;
+    const out = await deleteProposedBranches(
+      octokit,
+      makeContext({ entityNumber: 12, isPR: true }),
+    );
+    expect(deleted).toEqual([
+      "heads/deep-agent/proposed/12-100-1",
+      "heads/deep-agent/proposed/12-101-1",
+    ]);
+    expect(out).toEqual(["deep-agent/proposed/12-100-1", "deep-agent/proposed/12-101-1"]);
+    expect(await deleteProposedBranches(octokit, makeContext({ entityNumber: undefined }))).toEqual(
+      [],
+    );
   });
 });

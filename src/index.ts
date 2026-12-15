@@ -31,7 +31,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { createModel, requireProviderId } from "./agent/model.js";
 import { loadMcpTools, type McpHandle } from "./agent/mcp.js";
 import { prepareDockerImage } from "./agent/shellExec.js";
-import { buildRunBranchSuffix } from "./github/ops.js";
+import { buildRunBranchSuffix, deleteProposedBranches } from "./github/ops.js";
 import { runImplement } from "./flows/implement.js";
 import { assertShellIsolation } from "./flows/shared.js";
 import { runReview } from "./flows/review.js";
@@ -56,6 +56,7 @@ async function resolvePrRefs(octokit: Octokit, ctx: GitHubContext): Promise<void
     ctx.prHeadRepoFullName = pr.head.repo?.full_name ?? undefined;
     ctx.prBaseRepoFullName = pr.base.repo?.full_name ?? undefined;
     ctx.prHeadRef = pr.head.ref;
+    ctx.prBaseRef = pr.base.ref;
   } catch {
     // Leave fork status undetermined; fork gating treats PRs as untrusted then.
   }
@@ -142,6 +143,12 @@ async function run(): Promise<void> {
     triageHandoff = await runTriageCheck({ ctx, config });
   }
   core.endGroup();
+
+  if (ctx.eventName === "pull_request" && ctx.eventAction === "closed") {
+    await cleanUpClosedPr(ctx);
+    await emitOutputs(record);
+    return;
+  }
 
   if (modeDetected === "noop" && !triageHandoff) {
     core.info("No trigger phrase / prompt for this event; exiting with no side effects.");
@@ -444,6 +451,33 @@ async function run(): Promise<void> {
   } finally {
     await mcp?.close().catch(() => {});
     rmSync(artifactDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A closed PR no longer needs the proposed branches earlier runs pushed for it.
+ * Only the action's own `deep-agent/proposed/<n>-*` namespace is touched; a
+ * failure (e.g. a fork PR's read-only token) is a warning, never a failed job.
+ */
+async function cleanUpClosedPr(ctx: GitHubContext): Promise<void> {
+  try {
+    const { token } = await resolveToken({
+      owner: ctx.owner,
+      repo: ctx.repo,
+      appId: core.getInput("app_id") || process.env.APP_ID,
+      privateKey: core.getInput("app_private_key") || process.env.APP_PRIVATE_KEY,
+      githubToken: core.getInput("github_token") || process.env.GITHUB_TOKEN,
+    });
+    const deleted = await deleteProposedBranches(makeOctokit(token), ctx);
+    core.info(
+      deleted.length
+        ? `Deleted ${deleted.length} proposed branch(es): ${deleted.join(", ")}`
+        : "No proposed branches to clean up.",
+    );
+  } catch (err) {
+    core.warning(
+      `Could not clean up proposed branches: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 

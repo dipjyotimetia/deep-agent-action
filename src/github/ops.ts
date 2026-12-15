@@ -485,6 +485,32 @@ export function proposedBranchName(ctx: GitHubContext, suffix: string): string {
  * branch must be qualified with its owner: the name alone would resolve to an
  * unrelated branch in this repository.
  */
+/**
+ * Delete the proposed branches runs left for a pull request, once it closes.
+ * Each approval-gated PR-mode run pushes its own `deep-agent/proposed/<n>-<run>`
+ * branch; nothing else removes them. Returns the branches deleted.
+ */
+export async function deleteProposedBranches(
+  octokit: Octokit,
+  ctx: GitHubContext,
+): Promise<string[]> {
+  if (ctx.entityNumber == null) return [];
+  const prefix = `heads/deep-agent/proposed/${ctx.entityNumber}-`;
+  const { data } = await octokit.rest.git.listMatchingRefs({
+    owner: ctx.owner,
+    repo: ctx.repo,
+    ref: prefix,
+  });
+  const deleted: string[] = [];
+  for (const { ref } of data) {
+    // listMatchingRefs matches by prefix, so `<n>-` can't match another PR's `<n>0-`.
+    if (!ref.startsWith(`refs/${prefix}`)) continue;
+    await octokit.rest.git.deleteRef({ owner: ctx.owner, repo: ctx.repo, ref: ref.slice(5) });
+    deleted.push(ref.slice("refs/heads/".length));
+  }
+  return deleted;
+}
+
 export function compareUrl(ctx: GitHubContext, headRef: string, proposed: string): string {
   const headOwner = ctx.prHeadRepoFullName?.split("/")[0];
   const base = isUntrustedPrHead(ctx) && headOwner ? `${headOwner}:${headRef}` : headRef;
@@ -503,7 +529,31 @@ export function assertDirectPushAllowed(ctx: GitHubContext): void {
 }
 
 /** The PR body used when opening a new issue/dispatch-mode pull request. */
-export function buildPrBody(ctx: GitHubContext, instruction: string): string {
+/** What the run knows when it lands, for the PR body and the commit message. */
+export interface LandingDetails {
+  /** The agent's closing summary of what it changed. */
+  summary?: string;
+  /** Link to the workflow run. */
+  runUrl?: string;
+  /** The person who asked, credited with a `Co-authored-by` trailer. */
+  coAuthor?: { name: string; email: string };
+}
+
+/** Pure: true when a PR opened for this run should close its issue on merge. */
+export function closesIssue(ctx: GitHubContext): boolean {
+  return (
+    !ctx.isPR &&
+    ctx.entityNumber != null &&
+    (ctx.eventName === "issues" || ctx.eventName === "issue_comment")
+  );
+}
+
+export function buildPrBody(
+  ctx: GitHubContext,
+  instruction: string,
+  details: LandingDetails = {},
+): string {
+  const summary = details.summary?.trim();
   return [
     `This pull request was opened by the Deep Agent in response to a request${
       ctx.entityNumber != null ? ` on #${ctx.entityNumber}` : ""
@@ -512,7 +562,34 @@ export function buildPrBody(ctx: GitHubContext, instruction: string): string {
     "**Requested change:**",
     "",
     instruction,
+    ...(summary ? ["", "**What the agent did:**", "", summary] : []),
+    ...(closesIssue(ctx) ? ["", `Closes #${ctx.entityNumber}`] : []),
+    ...(details.runUrl ? ["", `[Workflow run](${details.runUrl})`] : []),
   ].join("\n");
+}
+
+/** Pure: the commit message body (a co-author trailer), or undefined. */
+export function commitBody(details: LandingDetails = {}): string | undefined {
+  const c = details.coAuthor;
+  return c ? `Co-authored-by: ${c.name} <${c.email}>` : undefined;
+}
+
+/**
+ * The requester as a commit co-author, using their GitHub noreply address so no
+ * private email is exposed. Undefined for bots or when the lookup fails.
+ */
+export async function resolveCoAuthor(
+  octokit: Octokit,
+  login: string,
+): Promise<{ name: string; email: string } | undefined> {
+  if (!login || login.endsWith("[bot]")) return undefined;
+  try {
+    const { data } = await octokit.rest.users.getByUsername({ username: login });
+    if (data.type !== "User") return undefined;
+    return { name: data.login, email: `${data.id}+${data.login}@users.noreply.github.com` };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -541,18 +618,12 @@ export async function reuseExistingPr(
   branch: string,
   opts: { requireDraft?: boolean } = {},
 ): Promise<ReusedPullRequest | undefined> {
+  // Only an open PR is reused. A closed one was closed by someone on purpose;
+  // the new work opens a fresh PR instead of reopening theirs.
   const existing = await octokit.rest.pulls
-    .list({ owner: ctx.owner, repo: ctx.repo, head: `${ctx.owner}:${branch}`, state: "all" })
+    .list({ owner: ctx.owner, repo: ctx.repo, head: `${ctx.owner}:${branch}`, state: "open" })
     .then((res) => res.data.find((p) => !p.merged_at));
   if (!existing) return undefined;
-  if (existing.state === "closed") {
-    await octokit.rest.pulls.update({
-      owner: ctx.owner,
-      repo: ctx.repo,
-      pull_number: existing.number,
-      state: "open",
-    });
-  }
 
   let isDraft = Boolean(existing.draft);
   if (opts.requireDraft && !isDraft) {
@@ -603,11 +674,35 @@ export function prCheckoutSpec(ctx: GitHubContext): { fetchRef: string; localBra
  * fetch and switch to the PR head — otherwise the agent edits the wrong tree and
  * the later push is a non-fast-forward.
  */
+/** Commits of history fetched for a PR's head and base, enough for diff/log/blame on most PRs. */
+export const PR_HISTORY_DEPTH = 50;
+
+/**
+ * Check out a PR's head with some history, and fetch its base branch as
+ * `origin/<base>`, so the agent can run `git diff origin/<base>...HEAD`, `git log`
+ * and `git blame`. The base fetch is best effort: the head is what matters.
+ */
 export function checkoutPrHead(rootDir: string, token: string, ctx: GitHubContext): void {
   const { fetchRef, localBranch } = prCheckoutSpec(ctx);
   const url = pushUrl(token, ctx.owner, ctx.repo);
-  runGit(["fetch", "--depth=1", url, fetchRef], rootDir);
+  runGit(["fetch", `--depth=${PR_HISTORY_DEPTH}`, url, fetchRef], rootDir);
   runGit(["checkout", "-B", localBranch, "FETCH_HEAD"], rootDir);
+  const base = baseTrackingRef(ctx.prBaseRef);
+  if (!base) return;
+  try {
+    runGit(
+      ["fetch", `--depth=${PR_HISTORY_DEPTH}`, url, `+refs/heads/${ctx.prBaseRef}:${base}`],
+      rootDir,
+    );
+  } catch {
+    // Without the base the agent still has the head; it just can't diff locally.
+  }
+}
+
+/** The local ref a PR's base branch is fetched into, or undefined for an unsafe name. Pure. */
+export function baseTrackingRef(baseRef: string | undefined): string | undefined {
+  if (!baseRef || sanitizeBranchName(baseRef) !== baseRef) return undefined;
+  return `refs/remotes/origin/${baseRef}`;
 }
 
 /**
@@ -636,6 +731,8 @@ export async function landChanges(params: {
   continuingBranch?: boolean;
   /** The repo's default branch, captured before any continuation checkout. */
   baseBranch?: string;
+  /** Summary, run link and co-author for the PR body and commit message. */
+  details?: LandingDetails;
 }): Promise<LandResult> {
   const { octokit, ctx, rootDir, token, isPRMode, instruction, identity, branchSuffix } = params;
 
@@ -648,7 +745,8 @@ export async function landChanges(params: {
   const url = pushUrl(token, ctx.owner, ctx.repo);
 
   runGit(["add", "-A"], rootDir);
-  runGit(["commit", "-m", title], rootDir);
+  const body = commitBody(params.details);
+  runGit(["commit", "-m", title, ...(body ? ["-m", body] : [])], rootDir);
   const commitSha = runGit(["rev-parse", "HEAD"], rootDir);
 
   if (isPRMode) {
@@ -702,7 +800,7 @@ export async function landChanges(params: {
       head: branch,
       base: baseBranch,
       title,
-      body: truncateBody(buildPrBody(ctx, instruction)),
+      body: truncateBody(buildPrBody(ctx, instruction, params.details)),
       draft: params.requireApproval,
     })
     .catch((err: unknown) => {

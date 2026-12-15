@@ -134,3 +134,31 @@ describe("renderReviewDiff", () => {
     expect(out).toContain("### bin.png\n(no patch available)");
   });
 });
+
+describe("review comment location", () => {
+  test("tells the agent which code an inline request points at", () => {
+    const ctx = makeContext({
+      isPR: true,
+      entityNumber: 4,
+      reviewCommentLocation: {
+        path: "src/a.ts",
+        line: 12,
+        startLine: 10,
+        diffHunk: "+const x = 1;",
+      },
+    });
+    const msg = buildUserMessage("@agent rename this", ctx);
+    expect(msg).toContain("`src/a.ts` lines 10-12");
+    expect(msg).toContain("+const x = 1;");
+    expect(msg.indexOf("Location of the request")).toBeLessThan(msg.indexOf("rename this"));
+    expect(buildUserMessage("x", makeContext())).not.toContain("Location of the request");
+  });
+});
+
+describe("PR base branch hint", () => {
+  test("tells a PR-mode agent where the base branch is", () => {
+    const pr = makeContext({ isPR: true, entityNumber: 4, prBaseRef: "main" });
+    expect(buildSystemPrompt(pr, { isPRMode: true })).toContain("git diff origin/main...HEAD");
+    expect(buildSystemPrompt(makeContext(), { isPRMode: false })).not.toContain("origin/");
+  });
+});

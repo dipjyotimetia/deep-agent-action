@@ -165,8 +165,11 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
     .join(" ");
   record.status = "success";
 
+  const modeNote = p.applyFixes
+    ? ""
+    : '\n\n_Ran as a read-only review because the request starts with "review". To have the agent change code, phrase it as the change (or "review and fix" to apply its suggestions)._';
   await postFinalComment(p, {
-    summary: `${record.summary}\n\n${review.summary}`,
+    summary: `${record.summary}\n\n${review.summary}${modeNote}`,
     memory: appendTurn(p.priorMemory, {
       instruction,
       summary: record.summary ?? "",

@@ -6,7 +6,7 @@ Start by opening the workflow run in the **Actions** tab — the log says why a 
 
 The run was likely a **no-op**. Check, in order:
 
-1. **The workflow listens to the event you used.** A comment on an issue fires `issue_comment`; a comment on a PR's *Files changed* tab fires `pull_request_review_comment`. If your `on:` block doesn't include the event, nothing runs.
+1. **The workflow listens to the event you used.** A comment on an issue fires `issue_comment`; a comment on a PR's *Files changed* tab fires `pull_request_review_comment` (the agent is told which file and lines it was left on); a mention in a submitted review's body fires `pull_request_review`. If your `on:` block doesn't include the event, nothing runs.
 2. **The trigger phrase matches.** It must appear at a word boundary and is case-insensitive. `@agent do X` matches; `email@agentcorp.com` does not. If you changed `trigger_phrase`, use the new phrase.
 3. **It's a supported action type.** For `issues`, a mention counts on `opened`, `reopened` and `edited`; `labeled` and `assigned` run only for the configured `auto_run_label` / `auto_run_assignee`, never because the issue body already mentions the agent. For `pull_request`, only `opened, reopened, ready_for_review, edited`. Comments count on `created` and `edited`, never `deleted`. An `edited` event runs only when the edit **adds** the trigger phrase, so re-saving text that already mentioned the agent doesn't start another run. Bare `pull_request` events without a mention are intentionally a no-op.
 4. **`workflow_dispatch` runs** need a non-empty `prompt` input — there's no mention to parse.

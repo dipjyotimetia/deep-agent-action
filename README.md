@@ -52,7 +52,7 @@ Project page: [Deep Agent Action](https://dipjyoti.dev/projects/deep-agent-actio
 - 🤖 **In-runner agent** — plans, reads and edits files, runs your toolchain, commits, and opens a PR. No external service.
 - 💬 **`@agent` triggers** — works from issue comments, PR comments, PR review comments, new issues, and new PRs. Manual runs via `workflow_dispatch` too.
 - 🔌 **8 model providers** — Anthropic, OpenAI, Azure, Google Gemini, OpenRouter, OpenAI-compatible (Groq, xAI, DeepSeek, Together, Ollama, vLLM, …), AWS Bedrock, GCP Vertex AI.
-- 🔍 **Code review mode** — `@agent review` reads the PR diff and posts inline review comments. `@agent review and fix` also applies clean single-line suggestions directly and lands them as a commit.
+- 🔍 **Code review mode** — `@agent review` reads the PR diff and posts inline review comments. `@agent review and fix` also applies clean single-line suggestions directly and lands them as a commit. A request that starts with "review" but also asks for edits ("review the README and fix the typos") runs the implementing agent instead.
 - 🏷️ **Label/assignee triggers** — `auto_run_label` / `auto_run_assignee` run the agent without a trigger-phrase match; combine with `on: schedule` + `task`/`prompt` for unattended runs (see [`examples/scheduled-maintenance.yml`](examples/scheduled-maintenance.yml)).
 - 🧰 **Ready-made tasks** — `task: fix-ci | changelog | docs | maintenance | security-audit` supplies a default instruction and system guidance for common workflows.
 - 🩹 **CI auto-fix** — listen to `workflow_run` failures, download job logs, and open an approval-gated fix (see [`examples/fix-ci.yml`](examples/fix-ci.yml)).
@@ -95,6 +95,8 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
+  pull_request_review:
+    types: [submitted]
   issues:
     types: [opened, assigned]
   workflow_dispatch:

@@ -34,9 +34,19 @@ export function mentionsTrigger(ctx: GitHubContext, triggerPhrase: string): bool
   return !checkContainsTrigger(ctx.previousTriggerText, triggerPhrase);
 }
 
-/** True when the instruction asks for a code review (e.g. "review this PR"). */
+/** An edit asked for after "review …", which read-only review mode can't do. */
+const EDIT_AFTER_REVIEW =
+  /\b(?:and|then|&)\s+(?:also\s+)?(?:fix|update|change|edit|apply|add|remove|delete|rename|refactor|rewrite|implement|correct)\b/i;
+
+/**
+ * True when the instruction asks for a code review (e.g. "review this PR").
+ * "review X and fix Y" asks for changes, so it runs the implement agent; only
+ * the exact "review and fix" form is the review-and-apply-suggestions mode.
+ */
 export function isReviewRequest(instruction: string): boolean {
-  return /^\s*review\b/i.test(instruction);
+  if (!/^\s*review\b/i.test(instruction)) return false;
+  if (isReviewAndFixRequest(instruction)) return true;
+  return !EDIT_AFTER_REVIEW.test(instruction);
 }
 
 /**
@@ -74,6 +84,10 @@ export function detectMode(ctx: GitHubContext, opts: DetectModeOptions): Mode {
   if (hasPrompt && ctx.eventName !== "workflow_run") return "agent";
 
   switch (ctx.eventName) {
+    case "pull_request_review":
+      if (ctx.eventAction !== "submitted" && ctx.eventAction !== "edited") return "noop";
+      return mentionsTrigger(ctx, opts.triggerPhrase) ? "agent" : "noop";
+
     case "issue_comment":
     case "pull_request_review_comment":
       if (!MENTIONABLE_COMMENT_ACTIONS.has(ctx.eventAction ?? "created")) return "noop";

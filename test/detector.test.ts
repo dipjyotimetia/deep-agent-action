@@ -168,6 +168,13 @@ describe("isReviewRequest", () => {
     expect(isReviewRequest("fix the bug")).toBe(false);
     expect(isReviewRequest("add a review feature")).toBe(false);
   });
+  test("a review that also asks for edits runs the implement agent", () => {
+    expect(isReviewRequest("review the README and fix the typos")).toBe(false);
+    expect(isReviewRequest("Review the docs, then update the examples")).toBe(false);
+    expect(isReviewRequest("review this and also rename the helper")).toBe(false);
+    // Read-only phrasing stays a review.
+    expect(isReviewRequest("review the error handling and security")).toBe(true);
+  });
 });
 
 describe("isReviewAndFixRequest", () => {
@@ -254,5 +261,30 @@ describe("detectMode: events that don't add a mention", () => {
       triggerText: body,
     });
     expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+});
+
+describe("detectMode: pull_request_review", () => {
+  test("a submitted review that mentions the agent runs it; other actions don't", () => {
+    const ctx = (eventAction: string) =>
+      makeContext({
+        eventName: "pull_request_review",
+        eventAction,
+        isPR: true,
+        triggerText: "@agent fix",
+      });
+    expect(detectMode(ctx("submitted"), { triggerPhrase: phrase })).toBe("agent");
+    expect(detectMode(ctx("dismissed"), { triggerPhrase: phrase })).toBe("noop");
+    expect(
+      detectMode(
+        makeContext({
+          eventName: "pull_request_review",
+          eventAction: "submitted",
+          isPR: true,
+          triggerText: "LGTM",
+        }),
+        { triggerPhrase: phrase },
+      ),
+    ).toBe("noop");
   });
 });
