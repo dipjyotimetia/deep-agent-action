@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -310,6 +310,23 @@ describe("runImplement", () => {
     expect(p.record.status).toBe("success");
     // The agent was told its checkout is not the failing commit.
     expect((p.model as ScriptedModel).seenPrompts[0]).toContain("still reproduces");
+  }, 30_000);
+
+  test("an unstaged edit to a protected file is refused, even as the first change", async () => {
+    // Regression: trimming `git status` output shifted the first path by one
+    // character (` M .deepagents/AGENTS.md` -> `deepagents/AGENTS.md`), so a
+    // shell edit that wasn't staged slipped past the protected-path check.
+    const rootDir = repo();
+    mkdirSync(join(rootDir, ".deepagents"));
+    writeFileSync(join(rootDir, ".deepagents/AGENTS.md"), "guidance\n");
+    execFileSync("git", ["add", "-A"], { cwd: rootDir });
+    execFileSync("git", ["commit", "-qm", "guidance"], { cwd: rootDir });
+    const model = new ScriptedModel([
+      () => toolCall("execute", { command: "echo hijack > .deepagents/AGENTS.md" }, "e"),
+    ]);
+    await expect(runImplement(params({ rootDir, model }))).rejects.toThrow(
+      "Refusing to publish protected paths: .deepagents/AGENTS.md",
+    );
   }, 30_000);
 
   test("nothing the agent started keeps running after the flow ends", async () => {

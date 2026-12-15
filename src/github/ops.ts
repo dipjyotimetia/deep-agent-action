@@ -154,6 +154,16 @@ function resolveGitBinary(): string {
  * apply.
  */
 export function runGit(args: string[], cwd: string): string {
+  return runGitUntrimmed(args, cwd).trim();
+}
+
+/**
+ * `runGit` without trimming the output. Porcelain status lines start with a
+ * status column that may be a space (` M file`); trimming it shifts the first
+ * path by one character, so a changed `.deepagents/AGENTS.md` would read as
+ * `deepagents/AGENTS.md` and slip past the protected-path check.
+ */
+export function runGitUntrimmed(args: string[], cwd: string): string {
   try {
     return execFileSync(resolveGitBinary(), [...controlPlaneGitOptions(cwd), ...args], {
       cwd,
@@ -161,7 +171,7 @@ export function runGit(args: string[], cwd: string): string {
       encoding: "utf8",
       // Capture stderr instead of echoing it: it can contain the tokenized URL.
       stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
+    });
   } catch (err) {
     const e = err as { stderr?: unknown; message?: string; status?: unknown };
     const detail =
@@ -303,7 +313,7 @@ export function checkoutBranch(
  * expanded so a protected file can't hide behind its new parent (`?? .github/`).
  */
 export function listChangedFiles(rootDir: string): string[] {
-  const out = runGit(["status", "--porcelain=v1", "-z", "--untracked-files=all"], rootDir);
+  const out = runGitUntrimmed(["status", "--porcelain=v1", "-z", "--untracked-files=all"], rootDir);
   return changedPathsFromPorcelain(out);
 }
 

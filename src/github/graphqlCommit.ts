@@ -14,7 +14,7 @@ import {
   generateBranchName,
   proposedBranchName,
   reuseExistingPr,
-  runGit,
+  runGitUntrimmed,
   type LandResult,
 } from "./ops.js";
 import type { GitHubContext } from "../types.js";
@@ -95,7 +95,7 @@ function readPublishableFile(rootDir: string, path: string): Buffer {
  * as mode 100644 regardless of their mode in the working tree.
  */
 export function computeChangeset(rootDir: string): Changeset {
-  const porcelain = runGit(["status", "--porcelain", "--untracked-files=all"], rootDir);
+  const porcelain = runGitUntrimmed(["status", "--porcelain", "--untracked-files=all"], rootDir);
   const { additionPaths, deletionPaths } = parsePorcelainStatus(porcelain);
   return {
     additions: additionPaths.map((path) => ({
