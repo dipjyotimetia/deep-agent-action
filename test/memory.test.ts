@@ -178,3 +178,14 @@ describe("buildMemoryContext", () => {
     );
   });
 });
+
+describe("reviewed commit in memory", () => {
+  test("round-trips a valid sha and drops anything else", () => {
+    const turns = appendTurn([], { instruction: "review", summary: "ok", reviewedSha: "abc1234" });
+    expect(parseMemory(renderMemoryBlock(turns))[0]?.reviewedSha).toBe("abc1234");
+    const forged = renderMemoryBlock([
+      { instruction: "r", summary: "s", reviewedSha: "not a sha; rm -rf" } as any,
+    ]);
+    expect(parseMemory(forged)[0]?.reviewedSha).toBeUndefined();
+  });
+});

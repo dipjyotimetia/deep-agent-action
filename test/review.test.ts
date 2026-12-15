@@ -11,6 +11,10 @@ import {
   commentableLines,
   partitionCommentable,
   postReview,
+  lastReviewedSha,
+  filesChangedSince,
+  fetchOwnReviewComments,
+  dropAlreadyCommented,
 } from "../src/github/review.js";
 import { makeContext, mockOctokit } from "./mockContext.js";
 
@@ -371,5 +375,81 @@ describe("multi-line findings", () => {
     ]);
     expect(applicable).toHaveLength(0);
     expect(unhandled).toHaveLength(1);
+  });
+});
+
+describe("incremental review helpers", () => {
+  test("lastReviewedSha finds the most recent reviewed commit", () => {
+    expect(lastReviewedSha([])).toBeUndefined();
+    expect(
+      lastReviewedSha([
+        { instruction: "a", summary: "", reviewedSha: "1111111" },
+        { instruction: "b", summary: "" },
+        { instruction: "c", summary: "", reviewedSha: "2222222" },
+        { instruction: "d", summary: "" },
+      ]),
+    ).toBe("2222222");
+  });
+
+  test("filesChangedSince falls back to a full review when GitHub can't compare", async () => {
+    const ctx = makeContext({ isPR: true, entityNumber: 7 });
+    const compare = (result: () => Promise<any>) =>
+      mockOctokit({ repos: { compareCommitsWithBasehead: result } });
+    expect(
+      await filesChangedSince(
+        compare(async () => ({ data: { status: "ahead", files: [{ filename: "x" }] } })),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toEqual(new Set(["x"]));
+    expect(
+      await filesChangedSince(
+        compare(async () => ({ data: { status: "diverged", files: [] } })),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toBeUndefined();
+    expect(
+      await filesChangedSince(
+        compare(async () => {
+          throw new Error("404");
+        }),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toBeUndefined();
+  });
+
+  test("only this action's still-current inline comments count as already said", async () => {
+    const octokit = {
+      rest: {
+        pulls: {
+          listReviewComments: async () => ({
+            data: [
+              { path: "a", line: 1, user: { login: "github-actions[bot]" } },
+              { path: "a", line: null, user: { login: "github-actions[bot]" } },
+              { path: "a", line: 3, user: { login: "alice" } },
+            ],
+          }),
+        },
+      },
+      paginate: async (fn: any, params: unknown) => (await fn(params)).data,
+    };
+    const own = await fetchOwnReviewComments(octokit as any, makeContext({ entityNumber: 7 }), {
+      login: "github-actions[bot]",
+    });
+    expect(own).toEqual([{ path: "a", line: 1 }]);
+    expect(
+      dropAlreadyCommented(
+        [
+          { path: "a", line: 1, body: "dup" },
+          { path: "a", line: 3, body: "keep" },
+        ],
+        own,
+      ).map((f) => f.body),
+    ).toEqual(["keep"]);
   });
 });

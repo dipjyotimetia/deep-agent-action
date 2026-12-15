@@ -390,6 +390,7 @@ async function run(): Promise<void> {
       threadContext: thread.context,
       artifactDir,
       cancelSignal,
+      author,
     };
 
     core.startGroup(mode === "review" ? "Review" : "Implement");

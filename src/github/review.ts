@@ -4,6 +4,8 @@ import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Octokit } from "./client.js";
 import type { GitHubContext } from "../types.js";
+import { isOwnAuthor, type TrackingAuthor } from "./comments.js";
+import type { MemoryTurn } from "./memory.js";
 import { truncateBody } from "./text.js";
 
 const SEVERITIES = ["critical", "warning", "info"] as const;
@@ -371,4 +373,78 @@ export async function postReview(
       body: truncateBody(withFolded([...inline, ...folded])),
     });
   }
+}
+
+/** Pure: the head commit the most recent review turn on this PR covered, if any. */
+export function lastReviewedSha(turns: MemoryTurn[]): string | undefined {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const sha = turns[i]?.reviewedSha;
+    if (sha) return sha;
+  }
+  return undefined;
+}
+
+/**
+ * Files changed between two commits, or undefined when GitHub can't compare
+ * them (a force-push dropped the old head), in which case the caller reviews
+ * the whole PR again.
+ */
+export async function filesChangedSince(
+  octokit: Octokit,
+  ctx: GitHubContext,
+  base: string,
+  head: string,
+): Promise<Set<string> | undefined> {
+  try {
+    const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+      owner: ctx.owner,
+      repo: ctx.repo,
+      basehead: `${base}...${head}`,
+    });
+    if (data.status === "diverged" || data.status === "behind") return undefined;
+    return new Set((data.files ?? []).map((f) => f.filename));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A posted inline review comment's location. */
+export interface CommentLocation {
+  path: string;
+  line: number;
+}
+
+/**
+ * Inline comments this action already left on the PR that still apply to the
+ * current diff (GitHub nulls `line` once the code moves). Best effort.
+ */
+export async function fetchOwnReviewComments(
+  octokit: Octokit,
+  ctx: GitHubContext,
+  author: TrackingAuthor,
+): Promise<CommentLocation[]> {
+  if (ctx.entityNumber == null) return [];
+  try {
+    const comments = await octokit.paginate(octokit.rest.pulls.listReviewComments, {
+      owner: ctx.owner,
+      repo: ctx.repo,
+      pull_number: ctx.entityNumber,
+      per_page: 100,
+    });
+    return comments
+      .filter((c) => c.line != null)
+      .filter((c) => isOwnAuthor(c.user, author))
+      .map((c) => ({ path: c.path, line: c.line! }));
+  } catch {
+    return [];
+  }
+}
+
+/** Pure: drop findings at a location this action already commented on. */
+export function dropAlreadyCommented(
+  findings: ReviewFinding[],
+  existing: CommentLocation[],
+): ReviewFinding[] {
+  const seen = new Set(existing.map((c) => `${c.path}:${c.line}`));
+  return findings.filter((f) => !seen.has(`${f.path}:${f.line}`));
 }

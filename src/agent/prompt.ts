@@ -87,24 +87,53 @@ export function buildReviewSystemPrompt(ctx: GitHubContext): string {
   ].join("\n");
 }
 
+/** Most patch text inlined into a review prompt; the rest is read on demand. */
+export const MAX_REVIEW_PATCH_CHARS = 120_000;
+
+/**
+ * Render changed files for the review prompt, inlining patches until the budget
+ * is spent. A large PR would otherwise fill the context (and the bill) before
+ * the agent starts; files past the budget are listed for it to read itself.
+ */
+export function renderReviewDiff(
+  files: { filename: string; patch?: string }[],
+  maxChars = MAX_REVIEW_PATCH_CHARS,
+): string {
+  let remaining = maxChars;
+  return files
+    .map((f) => {
+      if (!f.patch) return `### ${f.filename}\n(no patch available)`;
+      if (f.patch.length > remaining) {
+        const lines = f.patch.split("\n").length;
+        return `### ${f.filename}\n(patch omitted to save context: ${lines} lines. Read the file with your tools if it needs review.)`;
+      }
+      remaining -= f.patch.length;
+      return `### ${f.filename}\n\`\`\`diff\n${f.patch}\n\`\`\``;
+    })
+    .join("\n\n");
+}
+
 /** User message for review mode: the list of changed files and their patches. */
 export function buildReviewUserMessage(
   instruction: string,
   files: { filename: string; patch?: string }[],
   memoryContext?: string,
   threadContext?: string,
+  opts: { incrementalSince?: string } = {},
 ): string {
-  const diff = files
-    .map(
-      (f) =>
-        `### ${f.filename}\n${f.patch ? "```diff\n" + f.patch + "\n```" : "(no patch available)"}`,
-    )
-    .join("\n\n");
+  const diff = renderReviewDiff(files);
   return [
     ...(threadContext ? [renderThreadContext(threadContext), ""] : []),
     ...(memoryContext ? [memoryContext, ""] : []),
     instruction ? `Review request: ${instruction}` : "Review this pull request.",
     "",
+    ...(opts.incrementalSince
+      ? [
+          `This PR was already reviewed at ${opts.incrementalSince}. Only the files below changed since;`,
+          "review those changes and don't repeat earlier findings.",
+          "",
+        ]
+      : []),
     "Changed files:",
     "",
     diff,

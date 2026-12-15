@@ -336,9 +336,13 @@ export async function runAgentStream<Input>(
   // message-summed total (covers providers that report usage on messages but
   // not via callbacks), so the callback path can never under-report.
   const summed = sumTokens(finalMessages);
-  const tokens = {
+  const cacheRead = Math.max(meter.total.cacheRead ?? 0, summed.cacheRead ?? 0);
+  const cacheWrite = Math.max(meter.total.cacheWrite ?? 0, summed.cacheWrite ?? 0);
+  const tokens: TokenUsage = {
     input: Math.max(meter.total.input, summed.input),
     output: Math.max(meter.total.output, summed.output),
+    ...(cacheRead ? { cacheRead } : {}),
+    ...(cacheWrite ? { cacheWrite } : {}),
   };
   const costUsd = meter.costUsd;
   return {
@@ -359,13 +363,17 @@ export async function runAgentStream<Input>(
 function sumTokens(messages: BaseMessage[]): TokenUsage {
   let input = 0;
   let output = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
   for (const msg of messages) {
     if (isAIMessage(msg) && msg.usage_metadata) {
       input += msg.usage_metadata.input_tokens ?? 0;
       output += msg.usage_metadata.output_tokens ?? 0;
+      cacheRead += msg.usage_metadata.input_token_details?.cache_read ?? 0;
+      cacheWrite += msg.usage_metadata.input_token_details?.cache_creation ?? 0;
     }
   }
-  return { input, output };
+  return { input, output, cacheRead, cacheWrite };
 }
 
 /** The text of the last AI message in the final state (the agent's closing summary). */

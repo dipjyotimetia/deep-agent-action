@@ -118,3 +118,34 @@ describe("BudgetMeter pricing", () => {
     expect(meter.total).toEqual({ input: 10_000_000, output: 10_000_000 });
   });
 });
+
+describe("cache token metering", () => {
+  test("reads the cache breakdown from usage_metadata and accumulates it", () => {
+    const result = {
+      generations: [
+        [
+          {
+            text: "",
+            message: {
+              usage_metadata: {
+                input_tokens: 1000,
+                output_tokens: 10,
+                input_token_details: { cache_read: 800, cache_creation: 100 },
+              },
+            },
+          },
+        ],
+      ],
+    } as any;
+    expect(usageFromLLMResult(result)).toEqual({
+      input: 1000,
+      output: 10,
+      cacheRead: 800,
+      cacheWrite: 100,
+    });
+    const meter = new BudgetMeter("claude-sonnet-5", {}, new AbortController());
+    meter.handleLLMEnd(result);
+    meter.handleLLMEnd(result);
+    expect(meter.total).toEqual({ input: 2000, output: 20, cacheRead: 1600, cacheWrite: 200 });
+  });
+});

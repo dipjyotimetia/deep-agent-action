@@ -175,10 +175,15 @@ export interface CommentLike {
  */
 export function isOwnTrackingComment(comment: CommentLike, author: TrackingAuthor): boolean {
   if (typeof comment.body !== "string" || !comment.body.includes(MARKER)) return false;
-  const login = comment.user?.login;
+  return isOwnAuthor(comment.user, author);
+}
+
+/** True when a comment's user is this action's own identity (see `TrackingAuthor`). */
+export function isOwnAuthor(user: CommentLike["user"], author: TrackingAuthor): boolean {
+  const login = user?.login;
   if (!login) return false;
   if (author.login) return login.toLowerCase() === author.login.toLowerCase();
-  return comment.user?.type === "Bot";
+  return user?.type === "Bot";
 }
 
 /**

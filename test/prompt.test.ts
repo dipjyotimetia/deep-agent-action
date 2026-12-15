@@ -3,6 +3,7 @@ import {
   buildSystemPrompt,
   buildUserMessage,
   buildReviewUserMessage,
+  renderReviewDiff,
 } from "../src/agent/prompt.js";
 import { fetchThread } from "../src/github/thread.js";
 import { makeContext } from "./mockContext.js";
@@ -112,5 +113,24 @@ describe("end-to-end: restura#442 regression", () => {
     expect(prompt).toContain("templated {{baseUrl}} URLs are not resolved");
     expect(prompt).toContain("The following request was made on issue #442");
     expect(prompt).toContain("how to address this issue");
+  });
+});
+
+describe("renderReviewDiff", () => {
+  test("inlines patches up to the budget and lists the rest for the agent to read", () => {
+    const out = renderReviewDiff(
+      [
+        { filename: "small.ts", patch: "+a" },
+        { filename: "huge.ts", patch: "+b\n".repeat(100) },
+        { filename: "after.ts", patch: "+c" },
+        { filename: "bin.png" },
+      ],
+      50,
+    );
+    expect(out).toContain("```diff\n+a\n```");
+    expect(out).toContain("### huge.ts\n(patch omitted to save context: 101 lines.");
+    // One oversized file doesn't crowd out the small ones after it.
+    expect(out).toContain("```diff\n+c\n```");
+    expect(out).toContain("### bin.png\n(no patch available)");
   });
 });

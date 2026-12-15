@@ -17,7 +17,11 @@ import {
 } from "../agent/stream.js";
 import type { RepoConfig } from "../config/repoConfig.js";
 import type { Octokit } from "../github/client.js";
-import { updateTrackingComment, type TrackingState } from "../github/comments.js";
+import {
+  updateTrackingComment,
+  type TrackingAuthor,
+  type TrackingState,
+} from "../github/comments.js";
 import { isUntrustedPrHead, untrustedInputReason } from "../github/fork.js";
 import { landChangesVerified } from "../github/graphqlCommit.js";
 import type { MemoryTurn } from "../github/memory.js";
@@ -69,6 +73,8 @@ export interface FlowParams {
   artifactDir: string;
   /** Aborted when the workflow run is cancelled. */
   cancelSignal?: AbortSignal;
+  /** This action's own GitHub identity, for recognizing its earlier comments. */
+  author?: TrackingAuthor;
 }
 
 /**

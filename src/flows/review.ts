@@ -3,10 +3,14 @@ import { buildReviewSystemPrompt, buildReviewUserMessage } from "../agent/prompt
 import type { StreamResult } from "../agent/stream.js";
 import { isUntrustedPrHead } from "../github/fork.js";
 import { buildMemoryContext, appendTurn } from "../github/memory.js";
-import { captureGitTrust, checkoutPrHead } from "../github/ops.js";
+import { captureGitTrust, checkoutPrHead, runGit } from "../github/ops.js";
 import {
   applyReviewSuggestions,
+  dropAlreadyCommented,
+  fetchOwnReviewComments,
   fetchPrFiles,
+  filesChangedSince,
+  lastReviewedSha,
   parseFindings,
   postReview,
   type ReviewResult,
@@ -55,7 +59,36 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
   // Only a "review and fix" run lands anything, so only it needs a Git snapshot.
   const gitTrust = p.applyFixes ? captureGitTrust(rootDir) : undefined;
 
-  const files = await fetchPrFiles(octokit, ctx);
+  const headSha = runGit(["rev-parse", "HEAD"], rootDir);
+  const allFiles = await fetchPrFiles(octokit, ctx);
+
+  // A new push re-triggers an automatic review: look only at what changed since
+  // the last reviewed commit, rather than re-reviewing (and re-posting on) the
+  // whole PR. A force-push that GitHub can't compare falls back to a full review.
+  let files = allFiles;
+  let incrementalSince: string | undefined;
+  const since = ctx.eventAction === "synchronize" ? lastReviewedSha(p.priorMemory) : undefined;
+  if (since && since !== headSha) {
+    const changed = await filesChangedSince(octokit, ctx, since, headSha);
+    if (changed) {
+      files = allFiles.filter((f) => changed.has(f.filename));
+      incrementalSince = since;
+    }
+  }
+  if (incrementalSince && files.length === 0) {
+    record.status = "success";
+    record.summary = `No reviewable changes since ${incrementalSince.slice(0, 7)}.`;
+    await postFinalComment(p, {
+      summary: record.summary,
+      memory: appendTurn(p.priorMemory, {
+        instruction,
+        summary: record.summary,
+        reviewedSha: headSha,
+      }),
+    });
+    return;
+  }
+
   const agent = buildAgent({
     model: p.model,
     modelSpec: config.model,
@@ -81,6 +114,7 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
           files,
           buildMemoryContext(p.priorMemory),
           p.threadContext,
+          { incrementalSince },
         ),
       },
     ],
@@ -94,7 +128,7 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
     const { applied, unhandled: rest } = applyReviewSuggestions(
       rootDir,
       review.findings,
-      new Set(files.map((file) => file.filename)),
+      new Set(allFiles.map((file) => file.filename)),
     );
     unhandled = rest;
     if (applied.length > 0) {
@@ -112,8 +146,15 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
   }
 
   // Post the review — only the findings that weren't auto-applied still
-  // surface as comments (an applied suggestion is already in the diff).
-  await postReview(octokit, ctx, { summary: review.summary, findings: unhandled }, files);
+  // surface as comments (an applied suggestion is already in the diff), and
+  // none where this action already left a comment that still applies.
+  if (p.author) {
+    unhandled = dropAlreadyCommented(
+      unhandled,
+      await fetchOwnReviewComments(octokit, ctx, p.author),
+    );
+  }
+  await postReview(octokit, ctx, { summary: review.summary, findings: unhandled }, allFiles);
   // Retain the full validated finding set for downstream Action outputs.
   record.findings = review.findings;
   record.summary = [
@@ -130,6 +171,7 @@ export async function runReview(p: FlowParams & { applyFixes: boolean }): Promis
       instruction,
       summary: record.summary ?? "",
       prUrl: record.prUrl,
+      reviewedSha: headSha,
     }),
   });
 }

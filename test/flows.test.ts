@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AIMessage } from "@langchain/core/messages";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { runImplement } from "../src/flows/implement.js";
-import { reviewFromResult } from "../src/flows/review.js";
+import { reviewFromResult, runReview } from "../src/flows/review.js";
 import {
   assertShellIsolation,
   createShellRunner,
@@ -322,5 +322,131 @@ describe("runImplement", () => {
     await Bun.sleep(1_100);
     expect(existsSync(join(rootDir, "late.txt"))).toBe(false);
     expect(readFileSync(join(rootDir, "a.txt"), "utf8")).toBe("x\n");
+  }, 30_000);
+});
+
+describe("runReview", () => {
+  const submitReview = (response: unknown) => (tools: string[]) => {
+    const name = tools.find((t) => t.startsWith("extract"));
+    if (!name) throw new Error(`No structured-response tool in: ${tools.join(", ")}`);
+    return toolCall(name, response as Record<string, unknown>, "submit");
+  };
+  const patch = "@@ -0,0 +1,2 @@\n+x\n+y";
+
+  function reviewOctokit(opts: {
+    files: { filename: string; patch?: string }[];
+    ownComments?: { path: string; line: number }[];
+    compareFiles?: string[];
+  }) {
+    const reviews: any[] = [];
+    const octokit = {
+      rest: {
+        pulls: {
+          listFiles: async () => ({ data: opts.files }),
+          listReviewComments: async () => ({
+            data: (opts.ownComments ?? []).map((c) => ({
+              ...c,
+              user: { login: "github-actions[bot]", type: "Bot" },
+            })),
+          }),
+          createReview: async (args: any) => reviews.push(args),
+        },
+        repos: {
+          compareCommitsWithBasehead: async () => ({
+            data: {
+              status: "ahead",
+              files: (opts.compareFiles ?? []).map((filename) => ({ filename })),
+            },
+          }),
+        },
+      },
+      paginate: async (fn: any, params: unknown) => (await fn(params)).data,
+    };
+    return { octokit, reviews };
+  }
+
+  const reviewParams = (overrides: Partial<FlowParams>) =>
+    params({
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "opened",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      instruction: "review this pull request",
+      author: { login: "github-actions[bot]" },
+      ...overrides,
+    });
+
+  test("posts new findings and skips locations it already commented on", async () => {
+    const { octokit, reviews } = reviewOctokit({
+      files: [{ filename: "a.txt", patch }],
+      ownComments: [{ path: "a.txt", line: 1 }],
+    });
+    const model = new ScriptedModel([
+      submitReview({
+        summary: "two",
+        findings: [
+          { path: "a.txt", line: 1, body: "already said" },
+          { path: "a.txt", line: 2, body: "new" },
+        ],
+      }),
+    ]);
+    const p = reviewParams({ octokit: octokit as any, model });
+    await runReview({ ...p, applyFixes: false });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].comments.map((c: any) => c.body)).toEqual(["new"]);
+    expect(p.record.status).toBe("success");
+    expect(p.record.findings).toHaveLength(2);
+  }, 30_000);
+
+  test("a new push reviews only the files changed since the last reviewed commit", async () => {
+    const { octokit } = reviewOctokit({
+      files: [
+        { filename: "a.txt", patch: "@@ -0,0 +1 @@\n+OLD_FILE_PATCH" },
+        { filename: "b.txt", patch: "@@ -0,0 +1 @@\n+NEW_FILE_PATCH" },
+      ],
+      compareFiles: ["b.txt"],
+    });
+    const model = new ScriptedModel([submitReview({ summary: "ok", findings: [] })]);
+    const p = reviewParams({
+      octokit: octokit as any,
+      model,
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "synchronize",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      priorMemory: [{ instruction: "review", summary: "done", reviewedSha: "abc1234" }],
+    });
+    await runReview({ ...p, applyFixes: false });
+    const prompt = model.seenPrompts[0]!;
+    expect(prompt).toContain("NEW_FILE_PATCH");
+    expect(prompt).not.toContain("OLD_FILE_PATCH");
+    expect(prompt).toContain("already reviewed at abc1234");
+  }, 30_000);
+
+  test("a push with nothing new to review doesn't run the agent", async () => {
+    const { octokit, reviews } = reviewOctokit({
+      files: [{ filename: "a.txt", patch }],
+      compareFiles: ["unrelated-not-in-pr.txt"],
+    });
+    const model = new ScriptedModel([]);
+    const p = reviewParams({
+      octokit: octokit as any,
+      model,
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "synchronize",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      priorMemory: [{ instruction: "review", summary: "done", reviewedSha: "abc1234" }],
+    });
+    await runReview({ ...p, applyFixes: false });
+    expect(model.seenPrompts).toHaveLength(0);
+    expect(reviews).toHaveLength(0);
+    expect(p.record.summary).toContain("No reviewable changes");
   }, 30_000);
 });

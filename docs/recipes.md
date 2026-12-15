@@ -116,7 +116,7 @@ jobs:
 
 Review mode has read and search tools only: no shell and no edit tool, so `contents: read` is enough. Findings arrive as inline comments with a severity (`critical`, `warning`, `info`) and, where a fix is obvious, a one-click suggestion.
 
-**Watch for:** `synchronize` fires on every push. On busy PRs, drop it and let people ask with `@agent review`, or add a `concurrency` group with `cancel-in-progress: true` for review-only workflows.
+**Watch for:** `synchronize` fires on every push. Each one reviews only the files changed since the last reviewed commit (a force-push falls back to a full review), and findings at a line the action already commented on aren't posted again. Large PRs inline only part of the diff into the prompt; the agent reads the remaining files itself. On busy PRs, drop it and let people ask with `@agent review`, or add a `concurrency` group with `cancel-in-progress: true` for review-only workflows.
 
 ## 5. Review and apply the obvious fixes
 

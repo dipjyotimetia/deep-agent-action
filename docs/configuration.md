@@ -99,6 +99,8 @@ The deny-list always wins: a command on both lists is blocked. See [security.md]
 
 ### Cost & runtime controls
 
+Cost is estimated from a built-in price table (`src/agent/cost.ts`, dated in `PRICES_AS_OF`). Prompt-cache reads and writes, which the harness turns on for Anthropic and Bedrock, are priced at their discounted or premium rates rather than as full-price input.
+
 All are unset by default (no cap). A cap is metered across **every** model call — the main agent and its subagents — and aborts the run the instant a ceiling is crossed; the partial work then lands through the approval path (a draft PR / proposed branch) for review, and the matching output (`budget_stopped` or `timed_out`) is set to `true`. A no-progress loop or recursion ceiling sets `stalled` instead.
 
 | Input                 | Default | Notes                                                                                                                                                                                                                                                                                     |

@@ -188,8 +188,13 @@ export type Config = ConfigBase & ShellSandboxConfig;
 
 /** Token usage for a run. */
 export interface TokenUsage {
+  /** All input tokens, cached ones included. */
   input: number;
   output: number;
+  /** Of `input`, tokens read from the provider's prompt cache (billed at a discount). */
+  cacheRead?: number;
+  /** Of `input`, tokens written to the prompt cache (billed at a premium on some providers). */
+  cacheWrite?: number;
 }
 
 /** Outcome status surfaced as the `status` output. */
