@@ -10,11 +10,8 @@ import { parseContext } from "./github/context.js";
 import { detectMode, isReviewRequest, isReviewAndFixRequest } from "./modes/detector.js";
 import { finalizeTriageRun, runTriageCheck, type TriageHandoff } from "./modes/triage.js";
 import { resolveToken, resolveTokenLogin } from "./github/auth.js";
-import { buildCiFixInstruction, isForkWorkflowRun, loadCiFailureInfo } from "./github/ciFailure.js";
+import { buildCiFixInstruction, loadCiFailureInfo } from "./github/ciFailure.js";
 import { makeOctokit, githubServerUrl, type Octokit } from "./github/client.js";
-import { forkRunAllowed } from "./github/fork.js";
-import { checkActorPermission } from "./github/validation/permissions.js";
-import { checkActorIsHuman } from "./github/validation/actor.js";
 import { checkContainsTrigger, extractInstruction } from "./github/validation/trigger.js";
 import {
   addEyesReaction,
@@ -37,6 +34,7 @@ import { assertShellIsolation } from "./flows/shared.js";
 import { runReview } from "./flows/review.js";
 import { smokeCheck } from "./smoke.js";
 import { listenForCancellation } from "./cancellation.js";
+import { authorizeRun } from "./gate.js";
 import { buildFailureRecord, emitOutputs } from "./outputs.js";
 import type { GitHubContext, Mode, RunRecord } from "./types.js";
 
@@ -210,20 +208,25 @@ async function run(): Promise<void> {
 
   await resolvePrRefs(octokit, ctx);
 
-  // workflow_run CI-fix: never touch fork heads; always land behind approval.
+  // P0-3/P0-4: authorize before anything reads outside data on the run's behalf.
+  const gate = await authorizeRun({ octokit, ctx, config, triageHandoff: Boolean(triageHandoff) });
+  if (gate.kind === "refuse") {
+    core.endGroup();
+    await refuse(octokit, ctx, author, record, gate.reason);
+    return;
+  }
+  if (gate.kind === "ignore") {
+    core.info(`Ignoring non-human actor: ${gate.reason}`);
+    record.status = "refused";
+    core.endGroup();
+    await emitOutputs(record);
+    return;
+  }
+  if (gate.note) core.warning(gate.note);
+  if (gate.forceApproval) config = { ...config, requirePushApproval: true };
+
+  // workflow_run CI-fix: enrich the instruction with the failed jobs' logs.
   if (ctx.eventName === "workflow_run") {
-    if (isForkWorkflowRun(ctx)) {
-      core.endGroup();
-      await refuse(
-        octokit,
-        ctx,
-        author,
-        record,
-        "Refusing workflow_run automation for a fork head (untrusted code/logs).",
-      );
-      return;
-    }
-    config = { ...config, requirePushApproval: true };
     const failure = await loadCiFailureInfo(octokit, ctx);
     if (failure) instruction = buildCiFixInstruction(instruction, failure);
   }
@@ -237,53 +240,6 @@ async function run(): Promise<void> {
   const mode: Mode = ctx.isPR && isReviewRequest(instruction) ? "review" : "agent";
   record.mode = mode;
   const applyFixes = mode === "review" && isReviewAndFixRequest(instruction);
-
-  // P0-4: fork-PR secret protection (before any agent execution).
-  const fork = forkRunAllowed(ctx, config.forkAllowLabel);
-  if (!fork.allowed) {
-    core.endGroup();
-    await refuse(octokit, ctx, author, record, fork.reason);
-    return;
-  }
-
-  // P0-3: authorization — independent checks run together. Ignore bots
-  // silently, except trusted automation events (same-repo workflow_run, or
-  // allow_automation_actors). Skipped for a triage handoff: runTriageCheck
-  // already verified this exact actor/repo pass the same checks moments ago.
-  if (!triageHandoff) {
-    const automationActorAllowed =
-      config.allowAutomationActors || (ctx.eventName === "workflow_run" && !isForkWorkflowRun(ctx));
-    const [human, perm] = await Promise.all([
-      checkActorIsHuman(octokit, ctx.actor),
-      automationActorAllowed
-        ? Promise.resolve({ ok: true as const, reason: undefined })
-        : checkActorPermission(octokit, {
-            owner: ctx.owner,
-            repo: ctx.repo,
-            username: ctx.actor,
-            allowed: config.allowedPermissions,
-          }),
-    ]);
-    if (!human.ok) {
-      if (automationActorAllowed) {
-        core.warning(
-          `Allowing non-human actor ${ctx.actor} for ${ctx.eventName} automation; landing stays approval-gated.`,
-        );
-        config = { ...config, requirePushApproval: true };
-      } else {
-        core.info(`Ignoring non-human actor: ${human.reason}`);
-        record.status = "refused";
-        core.endGroup();
-        await emitOutputs(record);
-        return;
-      }
-    }
-    if (!perm.ok) {
-      core.endGroup();
-      await refuse(octokit, ctx, author, record, perm.reason);
-      return;
-    }
-  }
   core.endGroup();
 
   const url = runUrl(ctx);
