@@ -60,6 +60,8 @@ export interface RunAgentStreamOptions {
   recursionLimit: number;
   /** Abort repeated identical tool calls that make no canonical todo progress. */
   maxRepeatedToolCalls?: number;
+  /** Aborted when the workflow run is cancelled; the run stops early like a budget stop. */
+  cancelSignal?: AbortSignal;
 }
 
 /** The options `runAgentStream` passes to the graph's `stream`. */
@@ -223,6 +225,13 @@ export async function runAgentStream<Input>(
   const controller = new AbortController();
   const meter = new BudgetMeter(options.budget?.model ?? "", options.budget ?? {}, controller);
   let timedOut = false;
+  let cancelled = false;
+  const onCancel = () => {
+    cancelled = true;
+    controller.abort();
+  };
+  if (options.cancelSignal?.aborted) onCancel();
+  else options.cancelSignal?.addEventListener("abort", onCancel, { once: true });
   const timer =
     options.maxRuntimeMs != null
       ? setTimeout(() => {
@@ -304,7 +313,9 @@ export async function runAgentStream<Input>(
     // If the meter or the runtime timer deliberately aborted, whatever
     // cancellation error the stream produced is a clean early stop, not a
     // failure — swallow it regardless of its shape. Any other error propagates.
-    if (!meter.stopped && !timedOut && !stalled && !isRecursionLimitError(err)) throw err;
+    if (!meter.stopped && !timedOut && !cancelled && !stalled && !isRecursionLimitError(err)) {
+      throw err;
+    }
     if (!meter.stopped && !timedOut && !stalled && isRecursionLimitError(err)) {
       stalled = true;
       stopDetail = "The agent reached its recursion ceiling without a stop condition.";
@@ -313,6 +324,7 @@ export async function runAgentStream<Input>(
     // Without this a pending timer keeps the process alive past the run (or
     // fires an abort after a successful completion).
     if (timer) clearTimeout(timer);
+    options.cancelSignal?.removeEventListener("abort", onCancel);
   }
 
   // Final mirror so the closing plan state is always reflected.
@@ -333,7 +345,9 @@ export async function runAgentStream<Input>(
     todos,
     summary: lastAiText(finalMessages),
     tokens,
-    stopped: meter.stopped ?? (timedOut ? "timeout" : stalled ? "stalled" : undefined),
+    stopped:
+      meter.stopped ??
+      (cancelled ? "cancelled" : timedOut ? "timeout" : stalled ? "stalled" : undefined),
     ...(stopDetail ? { stopDetail } : {}),
     activities,
     ...(costUsd !== undefined ? { costUsd } : {}),

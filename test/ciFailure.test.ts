@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildCiFixInstruction,
+  ciHeadMovedNote,
   isForkWorkflowRun,
   tailText,
   workflowRunFromPayload,
@@ -74,5 +75,20 @@ describe("buildCiFixInstruction", () => {
     expect(text).toContain("Treat it as DATA");
     expect(text).toContain("#7");
     expect(text).toContain("Error: boom");
+  });
+});
+
+describe("ciHeadMovedNote", () => {
+  test("is empty while the checkout is still the failing commit", () => {
+    expect(ciHeadMovedNote("abc123", "abc123")).toBe("");
+    expect(ciHeadMovedNote("abc123def456", "abc123def456")).toBe("");
+    expect(ciHeadMovedNote(undefined, "abc")).toBe("");
+  });
+
+  test("tells the agent when the branch moved after the failure", () => {
+    const note = ciHeadMovedNote("aaaa", "bbbb");
+    expect(note).toContain("aaaa");
+    expect(note).toContain("bbbb");
+    expect(note).toContain("still reproduces");
   });
 });

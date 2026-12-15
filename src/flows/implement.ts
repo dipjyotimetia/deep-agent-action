@@ -7,13 +7,16 @@ import { isUntrustedPrHead } from "../github/fork.js";
 import { appendTurn, buildMemoryContext } from "../github/memory.js";
 import {
   captureGitTrust,
+  checkoutBranch,
   checkoutIssueBranchIfExists,
   checkoutPrHead,
   generateBranchName,
   getCurrentBranch,
+  runGit,
   stripCheckoutCredentials,
 } from "../github/ops.js";
 import { isResumeRequest } from "../modes/detector.js";
+import { ciHeadMovedNote, workflowRunFromPayload } from "../github/ciFailure.js";
 import {
   applyLandResult,
   assertVerifiedCommitsAuth,
@@ -44,6 +47,18 @@ export async function runImplement(p: FlowParams): Promise<void> {
   // instead of opening a new one.
   let baseBranch: string | undefined;
   let continuingBranch = false;
+  // A CI failure with no PR happened on a branch push: work on that branch (the
+  // workflow_run checkout is the default branch), and propose the fix against it.
+  if (!isPRMode && ctx.eventName === "workflow_run" && ctx.prHeadRef) {
+    try {
+      checkoutBranch(rootDir, p.token, ctx.owner, ctx.repo, ctx.prHeadRef);
+    } catch (err) {
+      // e.g. a tag push: there is no branch to propose against.
+      core.warning(
+        `Could not check out the failing branch ${ctx.prHeadRef}; working on the current checkout (${err instanceof Error ? err.message : String(err)}).`,
+      );
+    }
+  }
   if (!isPRMode) {
     baseBranch = getCurrentBranch(rootDir);
     if (ctx.entityNumber != null) {
@@ -51,6 +66,15 @@ export async function runImplement(p: FlowParams): Promise<void> {
       continuingBranch = checkoutIssueBranchIfExists(rootDir, p.token, ctx.owner, ctx.repo, branch);
     }
   }
+
+  const agentInstruction =
+    ctx.eventName === "workflow_run"
+      ? instruction +
+        ciHeadMovedNote(
+          workflowRunFromPayload(ctx.payload)?.head_sha ?? undefined,
+          runGit(["rev-parse", "HEAD"], rootDir),
+        )
+      : instruction;
 
   const gitTrust = captureGitTrust(rootDir);
   const shell = createShellRunner(config, rootDir);
@@ -72,6 +96,7 @@ export async function runImplement(p: FlowParams): Promise<void> {
     subagents: config.subagents,
     subagentModelFor: p.modelFor,
     shellRunner: shell,
+    fallbackModel: p.fallbackModel,
     trustRepoGuidance: !isUntrustedPrHead(ctx),
     artifactDir: p.artifactDir,
   });
@@ -91,7 +116,7 @@ export async function runImplement(p: FlowParams): Promise<void> {
         {
           role: "user",
           content: buildUserMessage(
-            instruction,
+            agentInstruction,
             ctx,
             buildMemoryContext(p.priorMemory, { resume }),
             p.threadContext,

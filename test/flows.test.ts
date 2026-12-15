@@ -34,7 +34,8 @@ function repo(): string {
 const record = (): RunRecord => ({
   status: "skipped",
   mode: "agent",
-  model: "m",
+  // As in index.ts: the run record starts on the configured model.
+  model: "anthropic:claude-sonnet-5",
   plan: [],
   toolCalls: [],
   filesChanged: [],
@@ -271,6 +272,44 @@ describe("runImplement", () => {
     const p = params({ rootDir, model });
     await expect(runImplement(p)).rejects.toThrow("Refusing to publish protected paths");
     expect(existsSync(join(rootDir, "b.txt"))).toBe(true);
+  }, 30_000);
+
+  test("a cancelled workflow stops the agent and still proposes its finished edits", async () => {
+    const cancel = new AbortController();
+    const model = new ScriptedModel([
+      () => toolCall("write_file", { file_path: "/finished.txt", content: "x\n" }, "w"),
+      () => {
+        // The runner's SIGINT arrives while the agent is still working.
+        cancel.abort();
+        return toolCall("write_file", { file_path: "/never.txt", content: "x\n" }, "n");
+      },
+    ]);
+    const p = params({ model, cancelSignal: cancel.signal });
+    // The push can't succeed here; the commit proves landing ran after the stop.
+    await runImplement(p).catch(() => {});
+    expect(p.record.stopReason).toBe("cancelled");
+    const log = execFileSync("git", ["log", "--name-only", "--format=%s", "-1"], {
+      cwd: p.rootDir,
+      encoding: "utf8",
+    });
+    expect(log).toContain("finished.txt");
+    expect(existsSync(join(p.rootDir, "never.txt"))).toBe(false);
+  }, 30_000);
+
+  test("a CI failure on a branch with no PR keeps going when the branch can't be fetched", async () => {
+    const p = params({
+      ctx: makeContext({
+        eventName: "workflow_run",
+        entityNumber: undefined,
+        isPR: false,
+        prHeadRef: "feature/x",
+        payload: { workflow_run: { head_sha: "0000000" } },
+      }),
+    });
+    await runImplement(p);
+    expect(p.record.status).toBe("success");
+    // The agent was told its checkout is not the failing commit.
+    expect((p.model as ScriptedModel).seenPrompts[0]).toContain("still reproduces");
   }, 30_000);
 
   test("nothing the agent started keeps running after the flow ends", async () => {

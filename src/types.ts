@@ -158,6 +158,8 @@ export interface ConfigBase {
   triageMaxFailedAttempts: number;
   /** Raw MCP server config JSON (optional); empty string when unset. */
   mcpConfig: string;
+  /** When true, MCP servers that fail to load are skipped instead of failing the run. */
+  mcpOptional: boolean;
   /** Optional validated deepagents harness profile. */
   harnessProfile?: import("deepagents").HarnessProfile;
   /** Optional validated deepagents filesystem permission rules. */
@@ -194,7 +196,7 @@ export interface TokenUsage {
 export type RunStatus = "success" | "skipped" | "refused" | "failed";
 
 /** Why a run was deliberately stopped early (partial work lands for review). */
-export type StopReason = "budget" | "timeout" | "stalled";
+export type StopReason = "budget" | "timeout" | "stalled" | "cancelled";
 
 /** One recorded tool invocation for the audit record. */
 export interface ToolCallRecord {

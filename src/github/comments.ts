@@ -23,6 +23,7 @@ export const STOP_LABELS: Record<StopReason, string> = {
   budget: "budget cap",
   timeout: "max runtime",
   stalled: "no-progress loop",
+  cancelled: "workflow cancellation",
 };
 
 export interface TrackingState {
@@ -115,7 +116,10 @@ export function renderTrackingBody(state: TrackingState): string {
     );
   }
   if (state.stopReason) {
-    const message = `⚠️ Stopped at the configured ${STOP_LABELS[state.stopReason]} — any partial changes were opened for review.`;
+    const message =
+      state.stopReason === "cancelled"
+        ? "⚠️ The workflow run was cancelled — any partial changes were opened for review."
+        : `⚠️ Stopped at the configured ${STOP_LABELS[state.stopReason]} — any partial changes were opened for review.`;
     lines.push("", message);
     if (state.stopReason === "stalled" && state.stopDetail) lines.push(state.stopDetail);
   }

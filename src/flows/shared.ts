@@ -44,6 +44,8 @@ export interface FlowParams {
   token: string;
   tokenSource: "app" | "github_token";
   model: Model;
+  /** Model retried mid-run when a call on the primary fails (fallback_model). */
+  fallbackModel?: Model;
   /** Static-provider model factory for configured specialist overrides. */
   modelFor: (modelSpec: string) => Model;
   instruction: string;
@@ -65,6 +67,8 @@ export interface FlowParams {
   appSlug?: string;
   /** Directory outside the checkout for evicted tool results and summarized history. */
   artifactDir: string;
+  /** Aborted when the workflow run is cancelled. */
+  cancelSignal?: AbortSignal;
 }
 
 /**
@@ -134,7 +138,8 @@ export function createShellRunner(config: Config, rootDir: string): ShellRunner 
 function streamOptions(p: FlowParams) {
   const { config, ctx } = p;
   const budget: BudgetOptions = {
-    model: config.model,
+    // The model actually in use, which a construction-time fallback may have changed.
+    model: p.record.model,
     maxCostUsd: config.maxCostUsd,
     maxTotalTokens: config.maxTotalTokens,
   };
@@ -147,6 +152,7 @@ function streamOptions(p: FlowParams) {
     maxRuntimeMs: config.maxRuntimeMinutes != null ? config.maxRuntimeMinutes * 60_000 : undefined,
     recursionLimit: config.recursionLimit,
     maxRepeatedToolCalls: config.maxRepeatedToolCalls,
+    cancelSignal: p.cancelSignal,
   };
 }
 
@@ -157,9 +163,9 @@ export async function streamIntoRecord<Input>(
   input: Input,
 ): Promise<StreamResult> {
   const result = await runAgentStream(agent, input, streamOptions(p));
-  const { record, config } = p;
+  const { record } = p;
   record.tokens = result.tokens;
-  record.costUsd = result.costUsd ?? estimateCostUsd(config.model, result.tokens);
+  record.costUsd = result.costUsd ?? estimateCostUsd(record.model, result.tokens);
   record.plan = result.todos;
   record.stopReason = result.stopped;
   record.stopDetail = result.stopDetail;

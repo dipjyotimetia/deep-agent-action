@@ -36,6 +36,7 @@ import { runImplement } from "./flows/implement.js";
 import { assertShellIsolation } from "./flows/shared.js";
 import { runReview } from "./flows/review.js";
 import { smokeCheck } from "./smoke.js";
+import { listenForCancellation } from "./cancellation.js";
 import { buildFailureRecord, emitOutputs } from "./outputs.js";
 import type { GitHubContext, Mode, RunRecord } from "./types.js";
 
@@ -90,6 +91,7 @@ async function run(): Promise<void> {
     await smokeCheck();
     return;
   }
+  const cancelSignal = listenForCancellation();
 
   const ctx = parseContext({
     eventName: context.eventName,
@@ -322,6 +324,7 @@ async function run(): Promise<void> {
         docker
           ? { image: docker, network: config.mcpSandboxNetwork, workspace: rootDir }
           : undefined,
+        { optional: config.mcpOptional },
       );
     }
 
@@ -350,6 +353,17 @@ async function run(): Promise<void> {
       activeModel = modelFor(activeModelSpec);
       record.model = activeModelSpec;
     }
+    // Also keep the fallback ready for mid-run failures of the primary.
+    let fallbackModel: BaseChatModel | undefined;
+    if (config.fallbackModel && activeModelSpec !== config.fallbackModel) {
+      try {
+        fallbackModel = modelFor(config.fallbackModel);
+      } catch (err) {
+        core.warning(
+          `Fallback model ${config.fallbackModel} failed to initialize (${err instanceof Error ? err.message : err}); continuing without it.`,
+        );
+      }
+    }
     core.debug(`mode=${mode} model=${activeModelSpec} applyFixes=${applyFixes}`);
     core.endGroup();
 
@@ -361,6 +375,7 @@ async function run(): Promise<void> {
       tokenSource: tokenResult.source,
       appSlug: tokenResult.appSlug,
       model: activeModel,
+      fallbackModel,
       modelFor,
       instruction,
       repoConfig,
@@ -374,6 +389,7 @@ async function run(): Promise<void> {
       priorMemory,
       threadContext: thread.context,
       artifactDir,
+      cancelSignal,
     };
 
     core.startGroup(mode === "review" ? "Review" : "Implement");

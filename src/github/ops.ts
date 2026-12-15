@@ -286,6 +286,18 @@ export function checkoutIssueBranchIfExists(
   return true;
 }
 
+/** Fetch a same-repository branch and check it out (shallow). */
+export function checkoutBranch(
+  rootDir: string,
+  token: string,
+  owner: string,
+  repo: string,
+  branch: string,
+): void {
+  runGit(["fetch", "--depth=1", pushUrl(token, owner, repo), `refs/heads/${branch}`], rootDir);
+  runGit(["checkout", "-B", branch, "FETCH_HEAD"], rootDir);
+}
+
 /**
  * Files with uncommitted changes in the workspace. Untracked directories are
  * expanded so a protected file can't hide behind its new parent (`?? .github/`).

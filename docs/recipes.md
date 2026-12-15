@@ -281,7 +281,7 @@ jobs:
     # …
         with:
           model: "claude-sonnet-5"
-          fallback_model: "openai:gpt-5" # used if the primary fails to initialize
+          fallback_model: "openai:gpt-5" # used if the primary fails to initialize or a call fails mid-run
 ```
 
 Use [recipe 19](#19-pick-a-model-with-evals-before-rollout) to check that the cheaper model is good enough before you switch.

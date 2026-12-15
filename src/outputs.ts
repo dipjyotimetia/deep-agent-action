@@ -44,6 +44,7 @@ export function buildActionOutputs(record: RunRecord): Record<string, string> {
     budget_stopped: record.stopReason === "budget" ? "true" : "false",
     timed_out: record.stopReason === "timeout" ? "true" : "false",
     stalled: record.stopReason === "stalled" ? "true" : "false",
+    cancelled: record.stopReason === "cancelled" ? "true" : "false",
     result_json: JSON.stringify(record),
   };
 }

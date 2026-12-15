@@ -128,7 +128,10 @@ const EMPTY: McpHandle = { tools: [], close: async () => {} };
  *   newline-framed SDK 1 servers still common in the wild)
  * - treat connection failures as skippable unless the workflow opted into throw
  */
-export function normalizeMcpClientConfig(config: Record<string, unknown>): Record<string, unknown> {
+export function normalizeMcpClientConfig(
+  config: Record<string, unknown>,
+  opts: { optional?: boolean } = {},
+): Record<string, unknown> {
   const nested = "mcpServers" in config;
   const servers = asRecord(nested ? config.mcpServers : config);
   const rewritten = Object.fromEntries(
@@ -148,8 +151,10 @@ export function normalizeMcpClientConfig(config: Record<string, unknown>): Recor
   if (top.prefixToolNameWithServerName === undefined) {
     top.prefixToolNameWithServerName = false;
   }
+  // A required server that can't connect must fail the run, not leave the
+  // agent improvising without the tools the workflow configured.
   if (top.onConnectionError === undefined && top.throwOnLoadError === undefined) {
-    top.onConnectionError = "ignore";
+    top.onConnectionError = opts.optional ? "ignore" : "throw";
   }
   return top;
 }
@@ -158,29 +163,33 @@ export function normalizeMcpClientConfig(config: Record<string, unknown>): Recor
  * Load tools from MCP servers described by an `mcp_config` JSON string
  * (`{ "mcpServers": { name: { command, args, env } | { url } } }`).
  *
- * Best-effort: invalid JSON or a server that fails to connect logs a warning
- * and yields no tools, so a broken MCP config never aborts the run. The config
- * is workflow-author-controlled (not from untrusted issue text).
+ * By default the configured servers are required: invalid JSON or a server
+ * that fails to connect fails the run before any model call. With `optional`
+ * (`mcp_optional: true`) those log a warning and yield no tools instead. The
+ * config is workflow-author-controlled (not from untrusted issue text).
  */
 export async function loadMcpTools(
   configJson: string,
   sandbox?: McpSandboxOptions,
+  opts: { optional?: boolean } = {},
 ): Promise<McpHandle> {
   if (!configJson.trim()) return EMPTY;
+  const fail = (message: string): McpHandle => {
+    if (!opts.optional)
+      throw new Error(`${message} Set mcp_optional: true to run without MCP tools.`);
+    core.warning(message);
+    return EMPTY;
+  };
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(configJson);
   } catch (err) {
-    core.warning(
-      `Ignoring mcp_config: invalid JSON (${err instanceof Error ? err.message : err}).`,
-    );
-    return EMPTY;
+    return fail(`Invalid mcp_config JSON (${err instanceof Error ? err.message : err}).`);
   }
 
   if (!McpConfigSchema.safeParse(parsed).success) {
-    core.warning('Ignoring mcp_config: expected a JSON object (e.g. { "mcpServers": { ... } }).');
-    return EMPTY;
+    return fail('Invalid mcp_config: expected a JSON object (e.g. { "mcpServers": { ... } }).');
   }
 
   let config = parsed as Record<string, unknown>;
@@ -208,7 +217,7 @@ export async function loadMcpTools(
     }
   }
 
-  config = normalizeMcpClientConfig(config);
+  config = normalizeMcpClientConfig(config, opts);
 
   let client: MultiServerMCPClient | undefined;
   const close = async () => {
@@ -221,12 +230,13 @@ export async function loadMcpTools(
       config as ConstructorParameters<typeof MultiServerMCPClient>[0],
     );
     const tools = await client.getTools();
-    core.info(`Loaded ${tools.length} MCP tool(s).`);
+    core.info(
+      `Loaded ${tools.length} MCP tool(s)${tools.length ? `: ${tools.map((t) => t.name).join(", ")}` : ""}.`,
+    );
     return { tools, close };
   } catch (err) {
-    core.warning(`Failed to load MCP tools: ${err instanceof Error ? err.message : err}.`);
     // A server may have started before another failed; don't leave it running.
     await close();
-    return EMPTY;
+    return fail(`Failed to load MCP tools: ${err instanceof Error ? err.message : err}.`);
   }
 }

@@ -261,6 +261,7 @@ export function loadConfig(): Config {
         "triage_max_failed_attempts",
       ) ?? 3,
     mcpConfig: core.getInput("mcp_config") || "",
+    mcpOptional: parseBool(core.getInput("mcp_optional")),
     harnessProfile: parseHarnessProfile(core.getInput("harness_profile")),
     filesystemPermissions: parseFilesystemPermissions(core.getInput("filesystem_permissions")),
     subagents: parseSubagents(core.getInput("subagents")),
