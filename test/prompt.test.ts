@@ -3,6 +3,7 @@ import {
   buildSystemPrompt,
   buildUserMessage,
   buildReviewUserMessage,
+  renderReviewDiff,
 } from "../src/agent/prompt.js";
 import { fetchThread } from "../src/github/thread.js";
 import { makeContext } from "./mockContext.js";
@@ -105,12 +106,59 @@ describe("end-to-end: restura#442 regression", () => {
 
   test("the final prompt contains the real bug report, not just the bare mention", async () => {
     const ctx = makeContext({ entityNumber: 442, commentId: 1003, isPR: false });
-    const thread = await fetchThread(fakeOctokit() as any, ctx);
+    const thread = await fetchThread(fakeOctokit() as any, ctx, { login: "github-actions[bot]" });
 
     const prompt = buildUserMessage("how to address this issue", ctx, undefined, thread.context);
 
     expect(prompt).toContain("templated {{baseUrl}} URLs are not resolved");
     expect(prompt).toContain("The following request was made on issue #442");
     expect(prompt).toContain("how to address this issue");
+  });
+});
+
+describe("renderReviewDiff", () => {
+  test("inlines patches up to the budget and lists the rest for the agent to read", () => {
+    const out = renderReviewDiff(
+      [
+        { filename: "small.ts", patch: "+a" },
+        { filename: "huge.ts", patch: "+b\n".repeat(100) },
+        { filename: "after.ts", patch: "+c" },
+        { filename: "bin.png" },
+      ],
+      50,
+    );
+    expect(out).toContain("```diff\n+a\n```");
+    expect(out).toContain("### huge.ts\n(patch omitted to save context: 101 lines.");
+    // One oversized file doesn't crowd out the small ones after it.
+    expect(out).toContain("```diff\n+c\n```");
+    expect(out).toContain("### bin.png\n(no patch available)");
+  });
+});
+
+describe("review comment location", () => {
+  test("tells the agent which code an inline request points at", () => {
+    const ctx = makeContext({
+      isPR: true,
+      entityNumber: 4,
+      reviewCommentLocation: {
+        path: "src/a.ts",
+        line: 12,
+        startLine: 10,
+        diffHunk: "+const x = 1;",
+      },
+    });
+    const msg = buildUserMessage("@agent rename this", ctx);
+    expect(msg).toContain("`src/a.ts` lines 10-12");
+    expect(msg).toContain("+const x = 1;");
+    expect(msg.indexOf("Location of the request")).toBeLessThan(msg.indexOf("rename this"));
+    expect(buildUserMessage("x", makeContext())).not.toContain("Location of the request");
+  });
+});
+
+describe("PR base branch hint", () => {
+  test("tells a PR-mode agent where the base branch is", () => {
+    const pr = makeContext({ isPR: true, entityNumber: 4, prBaseRef: "main" });
+    expect(buildSystemPrompt(pr, { isPRMode: true })).toContain("git diff origin/main...HEAD");
+    expect(buildSystemPrompt(makeContext(), { isPRMode: false })).not.toContain("origin/");
   });
 });

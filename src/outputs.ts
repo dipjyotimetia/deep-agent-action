@@ -44,6 +44,7 @@ export function buildActionOutputs(record: RunRecord): Record<string, string> {
     budget_stopped: record.stopReason === "budget" ? "true" : "false",
     timed_out: record.stopReason === "timeout" ? "true" : "false",
     stalled: record.stopReason === "stalled" ? "true" : "false",
+    cancelled: record.stopReason === "cancelled" ? "true" : "false",
     result_json: JSON.stringify(record),
   };
 }
@@ -73,16 +74,18 @@ async function writeSummary(record: RunRecord): Promise<void> {
     if (record.prUrl) s.addLink("Pull request", record.prUrl);
     if (record.tokens && (record.tokens.input || record.tokens.output)) {
       const cost = record.costUsd != null ? ` (~$${record.costUsd.toFixed(4)})` : "";
+      const cached = record.tokens.cacheRead ? ` (${record.tokens.cacheRead} from cache)` : "";
       s.addRaw(
-        `**Tokens:** ${record.tokens.input} in / ${record.tokens.output} out${cost}\n`,
+        `**Tokens:** ${record.tokens.input} in${cached} / ${record.tokens.output} out${cost}\n`,
         true,
       );
     }
     if (record.stopReason) {
-      s.addRaw(
-        `**Stopped early:** at the configured ${STOP_LABELS[record.stopReason]}; partial work opened for review.\n`,
-        true,
-      );
+      const why =
+        record.stopReason === "cancelled"
+          ? "the workflow run was cancelled"
+          : `at the configured ${STOP_LABELS[record.stopReason]}`;
+      s.addRaw(`**Stopped early:** ${why}; partial work opened for review.\n`, true);
     }
     if (record.stopDetail) s.addRaw(`**Stop detail:** ${record.stopDetail}\n`, true);
     if (record.error) s.addRaw(`**Error:** ${record.error}\n`, true);

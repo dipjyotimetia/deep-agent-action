@@ -4,6 +4,8 @@ import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { Octokit } from "./client.js";
 import type { GitHubContext } from "../types.js";
+import { isOwnAuthor, type TrackingAuthor } from "./comments.js";
+import type { MemoryTurn } from "./memory.js";
 import { truncateBody } from "./text.js";
 
 const SEVERITIES = ["critical", "warning", "info"] as const;
@@ -12,6 +14,8 @@ export type FindingSeverity = (typeof SEVERITIES)[number];
 export interface ReviewFinding {
   path: string;
   line: number;
+  /** First line of a multi-line finding; `line` is then the last. */
+  startLine?: number;
   body: string;
   /** Optional rank; absent when the agent didn't (or couldn't validly) rank it. */
   severity?: FindingSeverity;
@@ -35,13 +39,18 @@ const FindingSchema = z.unknown().transform((f): ReviewFinding => {
   const r = (f ?? {}) as {
     path?: unknown;
     line?: unknown;
+    start_line?: unknown;
+    startLine?: unknown;
     body?: unknown;
     severity?: unknown;
     suggestion?: unknown;
   };
+  const line = Number(r.line ?? 0);
+  const start = Number(r.start_line ?? r.startLine ?? 0);
   return {
     path: String(r.path ?? ""),
-    line: Number(r.line ?? 0),
+    line,
+    ...(Number.isInteger(start) && start > 0 && start < line ? { startLine: start } : {}),
     body: String(r.body ?? ""),
     severity: normalizeSeverity(r.severity),
     suggestion: typeof r.suggestion === "string" && r.suggestion.trim() ? r.suggestion : undefined,
@@ -71,13 +80,23 @@ export const ReviewResponseSchema = z.object({
     .array(
       z.object({
         path: z.string().min(1).describe("Repository-relative path of the changed file."),
-        line: z.number().int().min(1).describe("Line number in the new version of the file."),
+        line: z
+          .number()
+          .int()
+          .min(1)
+          .describe("Line number in the new version of the file (the last line of a range)."),
+        start_line: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("First line of a multi-line finding, when it spans several lines of the diff."),
         body: z.string().min(1).describe("The review comment."),
         severity: z.enum(SEVERITIES).optional(),
         suggestion: z
           .string()
           .optional()
-          .describe("Complete replacement source for the commented line."),
+          .describe("Complete replacement source for the commented line(s)."),
       }),
     )
     .describe("Inline findings; empty when the change looks good."),
@@ -157,8 +176,10 @@ export function partitionApplicableFindings(findings: ReviewFinding[]): {
   const applicable: ApplicableFinding[] = [];
   const unhandled: ReviewFinding[] = [];
   for (const f of findings) {
-    if (f.suggestion && f.line > 0) applicable.push({ ...f, suggestion: f.suggestion });
-    else unhandled.push(f);
+    // Only single-line suggestions are applied; a range stays a review comment.
+    if (f.suggestion && f.line > 0 && f.startLine == null) {
+      applicable.push({ ...f, suggestion: f.suggestion });
+    } else unhandled.push(f);
   }
   return { applicable, unhandled };
 }
@@ -250,6 +271,57 @@ function isContained(rootDir: string, candidate: string): boolean {
 }
 
 /**
+ * Lines of the new file version that GitHub accepts a RIGHT-side review comment
+ * on: added and context lines inside the patch's hunks. Pure.
+ */
+export function commentableLines(patch: string | undefined): Set<number> {
+  const lines = new Set<number>();
+  if (!patch) return lines;
+  let next = 0;
+  let inHunk = false;
+  for (const raw of patch.split("\n")) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (hunk) {
+      next = Number(hunk[1]);
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk || raw.startsWith("-") || raw.startsWith("\\") || raw === "") continue;
+    if (raw.startsWith("+") || raw.startsWith(" ")) lines.add(next++);
+  }
+  return lines;
+}
+
+/**
+ * Split findings into those GitHub will accept as inline comments (every line
+ * they cover is in the diff) and those that must be folded into the review body.
+ * One out-of-diff line would otherwise make GitHub reject the whole review. Pure.
+ */
+export function partitionCommentable(
+  findings: ReviewFinding[],
+  files: { filename: string; patch?: string }[],
+): { inline: ReviewFinding[]; folded: ReviewFinding[] } {
+  const byPath = new Map(files.map((f) => [f.filename, commentableLines(f.patch)]));
+  const inline: ReviewFinding[] = [];
+  const folded: ReviewFinding[] = [];
+  for (const f of findings) {
+    const ok = byPath.get(f.path);
+    const first = f.startLine ?? f.line;
+    let covered = ok != null;
+    for (let n = first; covered && n <= f.line; n++) covered = ok!.has(n);
+    (covered ? inline : folded).push(f);
+  }
+  return { inline, folded };
+}
+
+function foldedList(findings: ReviewFinding[]): string[] {
+  return findings.map((f) => {
+    const where = f.startLine ? `${f.path}:${f.startLine}-${f.line}` : `${f.path}:${f.line}`;
+    return `- \`${where}\` — ${truncateBody(formatFindingBody(f))}`;
+  });
+}
+
+/**
  * Post a review with inline comments. If GitHub rejects the inline comments
  * (e.g. a line that isn't part of the diff), fall back to a single review whose
  * body folds the findings in, so feedback is never lost.
@@ -258,46 +330,121 @@ export async function postReview(
   octokit: Octokit,
   ctx: GitHubContext,
   result: ReviewResult,
+  files: { filename: string; patch?: string }[],
 ): Promise<void> {
   if (ctx.entityNumber == null) return;
   const base = { owner: ctx.owner, repo: ctx.repo, pull_number: ctx.entityNumber };
   const summary = result.summary || "Deep Agent review.";
+  const { inline, folded } = partitionCommentable(result.findings, files);
+  const withFolded = (items: ReviewFinding[]) =>
+    items.length
+      ? [summary, "", "**Findings outside the diff:**", "", ...foldedList(items)].join("\n")
+      : summary;
 
-  if (result.findings.length === 0) {
+  if (inline.length === 0) {
     await octokit.rest.pulls.createReview({
       ...base,
       event: "COMMENT",
-      body: truncateBody(summary),
+      body: truncateBody(withFolded(folded)),
     });
     return;
   }
 
-  const bodies = result.findings.map((f) => truncateBody(formatFindingBody(f)));
   try {
     await octokit.rest.pulls.createReview({
       ...base,
       event: "COMMENT",
-      body: truncateBody(summary),
-      comments: result.findings.map((f, i) => ({
+      body: truncateBody(withFolded(folded)),
+      comments: inline.map((f) => ({
         path: f.path,
         line: f.line,
-        side: "RIGHT",
-        body: bodies[i]!,
+        side: "RIGHT" as const,
+        ...(f.startLine ? { start_line: f.startLine, start_side: "RIGHT" as const } : {}),
+        body: truncateBody(formatFindingBody(f)),
       })),
     });
   } catch (err) {
     core.warning(
       `Inline review comments rejected; posting a summary instead: ${err instanceof Error ? err.message : err}`,
     );
-    const folded = [
-      summary,
-      "",
-      ...result.findings.map((f, i) => `- \`${f.path}:${f.line}\` — ${bodies[i]!}`),
-    ].join("\n");
     await octokit.rest.pulls.createReview({
       ...base,
       event: "COMMENT",
-      body: truncateBody(folded),
+      body: truncateBody(withFolded([...inline, ...folded])),
     });
   }
+}
+
+/** Pure: the head commit the most recent review turn on this PR covered, if any. */
+export function lastReviewedSha(turns: MemoryTurn[]): string | undefined {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const sha = turns[i]?.reviewedSha;
+    if (sha) return sha;
+  }
+  return undefined;
+}
+
+/**
+ * Files changed between two commits, or undefined when GitHub can't compare
+ * them (a force-push dropped the old head), in which case the caller reviews
+ * the whole PR again.
+ */
+export async function filesChangedSince(
+  octokit: Octokit,
+  ctx: GitHubContext,
+  base: string,
+  head: string,
+): Promise<Set<string> | undefined> {
+  try {
+    const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+      owner: ctx.owner,
+      repo: ctx.repo,
+      basehead: `${base}...${head}`,
+    });
+    if (data.status === "diverged" || data.status === "behind") return undefined;
+    return new Set((data.files ?? []).map((f) => f.filename));
+  } catch {
+    return undefined;
+  }
+}
+
+/** A posted inline review comment's location. */
+export interface CommentLocation {
+  path: string;
+  line: number;
+}
+
+/**
+ * Inline comments this action already left on the PR that still apply to the
+ * current diff (GitHub nulls `line` once the code moves). Best effort.
+ */
+export async function fetchOwnReviewComments(
+  octokit: Octokit,
+  ctx: GitHubContext,
+  author: TrackingAuthor,
+): Promise<CommentLocation[]> {
+  if (ctx.entityNumber == null) return [];
+  try {
+    const comments = await octokit.paginate(octokit.rest.pulls.listReviewComments, {
+      owner: ctx.owner,
+      repo: ctx.repo,
+      pull_number: ctx.entityNumber,
+      per_page: 100,
+    });
+    return comments
+      .filter((c) => c.line != null)
+      .filter((c) => isOwnAuthor(c.user, author))
+      .map((c) => ({ path: c.path, line: c.line! }));
+  } catch {
+    return [];
+  }
+}
+
+/** Pure: drop findings at a location this action already commented on. */
+export function dropAlreadyCommented(
+  findings: ReviewFinding[],
+  existing: CommentLocation[],
+): ReviewFinding[] {
+  const seen = new Set(existing.map((c) => `${c.path}:${c.line}`));
+  return findings.filter((f) => !seen.has(`${f.path}:${f.line}`));
 }

@@ -1,6 +1,6 @@
 import type { Octokit } from "./client.js";
 import type { GitHubContext } from "../types.js";
-import { MARKER } from "./comments.js";
+import { isOwnTrackingComment, type TrackingAuthor } from "./comments.js";
 
 /** Most recent human comments included in the rendered context. */
 const MAX_COMMENTS = 15;
@@ -32,7 +32,11 @@ export interface ThreadInfo {
  * effort — degrades to `{}` on any API failure so a run never fails because
  * this extra context couldn't be fetched.
  */
-export async function fetchThread(octokit: Octokit, ctx: GitHubContext): Promise<ThreadInfo> {
+export async function fetchThread(
+  octokit: Octokit,
+  ctx: GitHubContext,
+  author: TrackingAuthor,
+): Promise<ThreadInfo> {
   if (ctx.entityNumber == null) return {};
   try {
     const [{ data: entity }, comments] = await Promise.all([
@@ -49,7 +53,7 @@ export async function fetchThread(octokit: Octokit, ctx: GitHubContext): Promise
       }),
     ]);
 
-    const tracking = comments.find((c) => typeof c.body === "string" && c.body.includes(MARKER));
+    const tracking = comments.find((c) => isOwnTrackingComment(c, author));
 
     // Exclude the triggering comment itself (already delivered as the
     // instruction) and our own tracking comment (already delivered via

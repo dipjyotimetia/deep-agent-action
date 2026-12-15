@@ -6,13 +6,15 @@ import { truncateBody } from "./text.js";
 import {
   assertDirectPushAllowed,
   buildPrBody,
+  commitBody,
+  type LandingDetails,
   commitTitle,
   compareUrl,
   explainGitHubError,
   generateBranchName,
   proposedBranchName,
   reuseExistingPr,
-  runGit,
+  runGitUntrimmed,
   type LandResult,
 } from "./ops.js";
 import type { GitHubContext } from "../types.js";
@@ -93,7 +95,7 @@ function readPublishableFile(rootDir: string, path: string): Buffer {
  * as mode 100644 regardless of their mode in the working tree.
  */
 export function computeChangeset(rootDir: string): Changeset {
-  const porcelain = runGit(["status", "--porcelain", "--untracked-files=all"], rootDir);
+  const porcelain = runGitUntrimmed(["status", "--porcelain", "--untracked-files=all"], rootDir);
   const { additionPaths, deletionPaths } = parsePorcelainStatus(porcelain);
   return {
     additions: additionPaths.map((path) => ({
@@ -158,6 +160,8 @@ export async function createCommitOnBranchMutation(
     branch: string;
     expectedHeadOid: string;
     message: string;
+    /** Optional commit message body (e.g. a co-author trailer). */
+    body?: string;
     additions: FileAddition[];
     deletions: FileDeletion[];
   },
@@ -171,7 +175,7 @@ export async function createCommitOnBranchMutation(
           repositoryNameWithOwner: `${params.owner}/${params.repo}`,
           branchName: params.branch,
         },
-        message: { headline: params.message },
+        message: { headline: params.message, ...(params.body ? { body: params.body } : {}) },
         expectedHeadOid: params.expectedHeadOid,
         fileChanges: {
           additions: params.additions,
@@ -207,6 +211,8 @@ export async function landChangesVerified(params: {
   baseBranch?: string;
   /** The commit the agent started from; a fork PR's head has no branch here to look up. */
   startSha?: string;
+  /** Summary, run link and co-author for the PR body and commit message. */
+  details?: LandingDetails;
 }): Promise<LandResult> {
   const { octokit, ctx, rootDir, isPRMode, instruction, branchSuffix } = params;
 
@@ -238,6 +244,7 @@ export async function landChangesVerified(params: {
         branch: proposed,
         expectedHeadOid: baseOid,
         message: title,
+        body: commitBody(params.details),
         additions: changeset.additions,
         deletions: changeset.deletions,
       });
@@ -258,6 +265,7 @@ export async function landChangesVerified(params: {
       branch: ctx.prHeadRef,
       expectedHeadOid: headOid,
       message: title,
+      body: commitBody(params.details),
       additions: changeset.additions,
       deletions: changeset.deletions,
     });
@@ -289,6 +297,7 @@ export async function landChangesVerified(params: {
     branch,
     expectedHeadOid: branchOid,
     message: title,
+    body: commitBody(params.details),
     additions: changeset.additions,
     deletions: changeset.deletions,
   });
@@ -313,7 +322,7 @@ export async function landChangesVerified(params: {
       head: branch,
       base: params.baseBranch ?? "main",
       title,
-      body: truncateBody(buildPrBody(ctx, instruction)),
+      body: truncateBody(buildPrBody(ctx, instruction, params.details)),
       draft: params.requireApproval,
     })
     .catch((err: unknown) => {

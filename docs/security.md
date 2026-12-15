@@ -99,6 +99,8 @@ Keep `require_push_approval: true` (the default):
 - **Issue / dispatch mode:** the change opens as a **draft PR** instead of a ready PR.
 - **PR mode:** the change is pushed to a **proposed branch** (`deep-agent/proposed/<n>-<run>`) and the comment includes a **compare link** — nothing is pushed to the PR branch until a human acts.
 
+Proposed branches are deleted when their pull request closes, if the workflow listens to `pull_request` with `types: [closed]` (only the action's own `deep-agent/proposed/<n>-*` branches are touched). A pull request the agent opened for an issue is reused while it is open; once someone closes it, the next run opens a new one rather than reopening theirs.
+
 See [examples/approval-gate.yml](../examples/approval-gate.yml).
 
 ## 6. Repository guidance and deepagents policy

@@ -168,6 +168,13 @@ describe("isReviewRequest", () => {
     expect(isReviewRequest("fix the bug")).toBe(false);
     expect(isReviewRequest("add a review feature")).toBe(false);
   });
+  test("a review that also asks for edits runs the implement agent", () => {
+    expect(isReviewRequest("review the README and fix the typos")).toBe(false);
+    expect(isReviewRequest("Review the docs, then update the examples")).toBe(false);
+    expect(isReviewRequest("review this and also rename the helper")).toBe(false);
+    // Read-only phrasing stays a review.
+    expect(isReviewRequest("review the error handling and security")).toBe(true);
+  });
 });
 
 describe("isReviewAndFixRequest", () => {
@@ -193,5 +200,91 @@ describe("isResumeRequest", () => {
   test("does not match unrelated instructions", () => {
     expect(isResumeRequest("fix the bug")).toBe(false);
     expect(isResumeRequest("please continue with this")).toBe(false);
+  });
+});
+
+describe("detectMode: events that don't add a mention", () => {
+  const body = "@agent fix the parser";
+  const issue = { eventName: "issues" as const, triggerText: body };
+
+  test("labeling or assigning an issue that mentions the agent doesn't re-run it", () => {
+    for (const eventAction of ["labeled", "assigned"]) {
+      const ctx = makeContext({
+        ...issue,
+        eventAction,
+        eventLabel: "documentation",
+        eventAssignee: "bob",
+      });
+      expect(detectMode(ctx, { triggerPhrase: phrase, autoRunLabel: "agent-run" })).toBe("noop");
+    }
+  });
+
+  test("the configured label or assignee still triggers", () => {
+    expect(
+      detectMode(makeContext({ ...issue, eventAction: "labeled", eventLabel: "agent-run" }), {
+        triggerPhrase: phrase,
+        autoRunLabel: "agent-run",
+      }),
+    ).toBe("agent");
+    expect(
+      detectMode(makeContext({ ...issue, eventAction: "assigned", eventAssignee: "bot-user" }), {
+        triggerPhrase: phrase,
+        autoRunAssignee: "bot-user",
+      }),
+    ).toBe("agent");
+  });
+
+  test("an edit triggers only when it adds the phrase", () => {
+    const unchanged = makeContext({
+      ...issue,
+      eventAction: "edited",
+      previousTriggerText: "@agent fix the parsr",
+    });
+    expect(detectMode(unchanged, { triggerPhrase: phrase })).toBe("noop");
+    const added = makeContext({ ...issue, eventAction: "edited", previousTriggerText: "fix it" });
+    expect(detectMode(added, { triggerPhrase: phrase })).toBe("agent");
+    for (const eventName of ["issue_comment", "pull_request"] as const) {
+      const ctx = makeContext({
+        eventName,
+        eventAction: "edited",
+        triggerText: body,
+        previousTriggerText: body,
+      });
+      expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+    }
+  });
+
+  test("a deleted comment never triggers", () => {
+    const ctx = makeContext({
+      eventName: "issue_comment",
+      eventAction: "deleted",
+      triggerText: body,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+});
+
+describe("detectMode: pull_request_review", () => {
+  test("a submitted review that mentions the agent runs it; other actions don't", () => {
+    const ctx = (eventAction: string) =>
+      makeContext({
+        eventName: "pull_request_review",
+        eventAction,
+        isPR: true,
+        triggerText: "@agent fix",
+      });
+    expect(detectMode(ctx("submitted"), { triggerPhrase: phrase })).toBe("agent");
+    expect(detectMode(ctx("dismissed"), { triggerPhrase: phrase })).toBe("noop");
+    expect(
+      detectMode(
+        makeContext({
+          eventName: "pull_request_review",
+          eventAction: "submitted",
+          isPR: true,
+          triggerText: "LGTM",
+        }),
+        { triggerPhrase: phrase },
+      ),
+    ).toBe("noop");
   });
 });

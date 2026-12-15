@@ -13,6 +13,8 @@ export interface MemoryTurn {
   prUrl?: string;
   /** Non-completed todos left over when this turn stopped incomplete, for resuming later. */
   openTodos?: Todo[];
+  /** PR head commit a review turn covered, so the next automatic review can be incremental. */
+  reviewedSha?: string;
 }
 
 /** Most recent turns kept; older ones are dropped to bound comment growth. */
@@ -44,6 +46,10 @@ export function parseMemory(body: string | undefined): MemoryTurn[] {
         instruction: t.instruction,
         summary: t.summary,
         prUrl: typeof t.prUrl === "string" ? t.prUrl : undefined,
+        reviewedSha:
+          typeof t.reviewedSha === "string" && /^[0-9a-f]{7,64}$/i.test(t.reviewedSha)
+            ? t.reviewedSha
+            : undefined,
         openTodos: Array.isArray(t.openTodos)
           ? t.openTodos.filter(
               (o: unknown): o is Todo =>
@@ -104,6 +110,7 @@ export function appendTurn(
     summary: turn.summary.slice(0, MAX_FIELD),
     prUrl: turn.prUrl,
     openTodos: capOpenTodos(turn.openTodos),
+    ...(turn.reviewedSha ? { reviewedSha: turn.reviewedSha } : {}),
   };
   const withoutStalePlans = turns.map((t) => ({ ...t, openTodos: undefined }));
   return [...withoutStalePlans, trimmed].slice(-(opts.maxTurns ?? MAX_TURNS));

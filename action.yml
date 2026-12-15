@@ -36,7 +36,8 @@ inputs:
   fallback_model:
     description: >-
       Optional provider-prefixed model used when the primary model fails to initialize
-      (for example a bad id or provider client error at construction time).
+      (for example a bad id or provider client error at construction time), and, in
+      implement mode, to retry a model call that fails mid-run (outage, quota, overload).
     required: false
   base_url:
     description: "Endpoint URL for the 'openai-compatible' provider (Groq, xAI, DeepSeek, Together, Ollama, vLLM, …)."
@@ -50,6 +51,13 @@ inputs:
   mcp_config:
     description: 'MCP servers JSON: { "mcpServers": { name: { command, args, env } | { url } } }. Tools are exposed to the agent. With the Docker sandbox on, stdio servers run in containers too.'
     required: false
+  mcp_optional:
+    description: >-
+      When 'true', MCP servers that fail to load (bad JSON, a server that can't connect) are
+      skipped with a warning. By default the run fails before any model call, so the agent never
+      runs without the tools the workflow configured.
+    required: false
+    default: "false"
   harness_profile:
     description: >-
       Optional deepagents harness profile JSON. Supports systemPromptSuffix, toolDescriptionOverrides,
@@ -278,6 +286,9 @@ outputs:
   stalled:
     description: "'true' when the agent stopped after repeated no-progress tool calls or reaching its recursion ceiling; partial work is review-gated."
     value: ${{ steps.agent.outputs.stalled }}
+  cancelled:
+    description: "'true' when the workflow run was cancelled while the agent worked; partial work is review-gated."
+    value: ${{ steps.agent.outputs.cancelled }}
   audit_artifact:
     description: "Invocation-unique name of the uploaded audit-record artifact."
     value: ${{ steps.audit.outputs.artifact_name }}
@@ -324,6 +335,7 @@ runs:
         INPUT_BASE_URL: ${{ inputs.base_url }}
         INPUT_ALLOW_AUTOMATION_ACTORS: ${{ inputs.allow_automation_actors }}
         INPUT_MCP_CONFIG: ${{ inputs.mcp_config }}
+        INPUT_MCP_OPTIONAL: ${{ inputs.mcp_optional }}
         INPUT_HARNESS_PROFILE: ${{ inputs.harness_profile }}
         INPUT_FILESYSTEM_PERMISSIONS: ${{ inputs.filesystem_permissions }}
         INPUT_SUBAGENTS: ${{ inputs.subagents }}

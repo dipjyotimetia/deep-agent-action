@@ -84,10 +84,25 @@ describe("sandboxMcpConfig", () => {
 });
 
 describe("loadMcpTools", () => {
-  test("no config, invalid config, and failing servers yield no tools, not an error", async () => {
+  const missing = JSON.stringify({
+    mcpServers: { gone: { command: "deep-agent-no-such-binary-xyz", args: [] } },
+  });
+
+  test("no config yields no tools", async () => {
     expect((await loadMcpTools("")).tools).toEqual([]);
-    expect((await loadMcpTools("{not json")).tools).toEqual([]);
-    expect((await loadMcpTools("[1]")).tools).toEqual([]);
+  });
+
+  test("a configured server that can't load fails the run by default", async () => {
+    await expect(loadMcpTools("{not json")).rejects.toThrow("mcp_optional");
+    await expect(loadMcpTools("[1]")).rejects.toThrow("mcp_optional");
+    await expect(loadMcpTools(missing)).rejects.toThrow("mcp_optional");
+  });
+
+  test("with mcp_optional, failures yield no tools instead", async () => {
+    const optional = { optional: true };
+    expect((await loadMcpTools("{not json", undefined, optional)).tools).toEqual([]);
+    expect((await loadMcpTools("[1]", undefined, optional)).tools).toEqual([]);
+    expect((await loadMcpTools(missing, undefined, optional)).tools).toEqual([]);
   });
 });
 
@@ -105,7 +120,8 @@ describe("normalizeMcpClientConfig", () => {
     expect(servers.modern.mode).toBe("modern");
     expect(servers.remote.mode).toBeUndefined();
     expect(normalized.prefixToolNameWithServerName).toBe(false);
-    expect(normalized.onConnectionError).toBe("ignore");
+    expect(normalized.onConnectionError).toBe("throw");
+    expect(normalizeMcpClientConfig({}, { optional: true }).onConnectionError).toBe("ignore");
   });
 });
 

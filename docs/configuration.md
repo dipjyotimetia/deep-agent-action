@@ -31,7 +31,7 @@ All inputs are optional. Source of truth: [`action.yml`](../action.yml).
 | Input            | Default           | Notes                                                                                                      |
 | ---------------- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
 | `model`          | `claude-sonnet-5` | Optionally provider-prefixed (`openai:gpt-5`). See [providers.md](providers.md).                           |
-| `fallback_model` | —                 | Optional provider-prefixed model used when the primary model fails to initialize.                          |
+| `fallback_model` | —                 | Optional provider-prefixed model used when the primary fails to initialize, and to retry a model call that fails mid-run (implement mode).                          |
 | `base_url`       | —                 | Required for the `openai-compatible` provider; ignored otherwise.                                          |
 
 ### Authorization
@@ -99,13 +99,15 @@ The deny-list always wins: a command on both lists is blocked. See [security.md]
 
 ### Cost & runtime controls
 
+Cost is estimated from a built-in price table (`src/agent/cost.ts`, dated in `PRICES_AS_OF`). Prompt-cache reads and writes, which the harness turns on for Anthropic and Bedrock, are priced at their discounted or premium rates rather than as full-price input.
+
 All are unset by default (no cap). A cap is metered across **every** model call — the main agent and its subagents — and aborts the run the instant a ceiling is crossed; the partial work then lands through the approval path (a draft PR / proposed branch) for review, and the matching output (`budget_stopped` or `timed_out`) is set to `true`. A no-progress loop or recursion ceiling sets `stalled` instead.
 
 | Input                 | Default | Notes                                                                                                                                                                                                                                                                                     |
 | --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `max_cost_usd`        | —       | Abort once estimated spend reaches this many USD. **Requires a known model price** (see [`src/agent/cost.ts`](../src/agent/cost.ts)); on an unpriced model it never fires, so pair it with `max_total_tokens`.                                                                            |
 | `max_total_tokens`    | —       | Abort once cumulative billed tokens (input + output) reach this many. The count is **re-evaluated on each model call as the context grows**, not a running sum of fresh tokens — set it generously.                                                                                       |
-| `max_runtime_minutes` | —       | Abort the agent once it has been running this many minutes. Unlike GitHub's job-level `timeout-minutes` — which kills the job and loses everything — this stops the agent gracefully and lands the partial work as a draft for review. Use both: this cap somewhat below the job timeout. |
+| `max_runtime_minutes` | —       | Abort the agent once it has been running this many minutes. Unlike GitHub's job-level `timeout-minutes` — which kills the job and loses everything — this stops the agent gracefully and lands the partial work as a draft for review. Use both: this cap somewhat below the job timeout. A cancelled run (or a job that hits `timeout-minutes`) stops the agent and proposes finished edits too, but the runner allows only a few seconds before killing the process, so don't rely on it for large landings. |
 
 A malformed value (e.g. `"$5"` or a negative number) fails the run loudly rather than silently disabling the cap — a budget control has no safe default.
 
@@ -114,6 +116,7 @@ A malformed value (e.g. `"$5"` or a negative number) fails the run loudly rather
 | Input                     | Default | Notes                                                                                                                                                                           |
 | ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mcp_config`              | —       | MCP servers JSON (see [mcp-tools.yml](../examples/mcp-tools.yml)).                                                                                                              |
+| `mcp_optional`            | `false` | `true` skips MCP servers that fail to load (invalid JSON, a server that can't connect) with a warning. By default the run fails before any model call. |
 | `harness_profile`         | —       | Strict JSON deepagents harness profile. Supports prompt suffixes, tool-description overrides, excluded tools/middleware, and general-purpose subagent settings.                 |
 | `filesystem_permissions`  | —       | Strict JSON array of deepagents filesystem rules. Paths must be absolute globs; built-in filesystem writes under `.deepagents/` are always denied.                              |
 | `subagents`               | —       | Strict JSON array of synchronous specialist declarations. Every specialist must explicitly list the MCP tools it may use. See [Specialist subagents](#specialist-subagents).    |

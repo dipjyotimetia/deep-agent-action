@@ -14,14 +14,17 @@ import { evaluateSpend, priceUsd, roundUsd, type BudgetLimits } from "./cost.js"
 export function usageFromLLMResult(output: LLMResult): TokenUsage {
   let input = 0;
   let out = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
   for (const generation of output.generations ?? []) {
     for (const g of generation) {
       const msg = (g as { message?: { usage_metadata?: unknown } }).message;
-      const um = msg?.usage_metadata as
-        { input_tokens?: number; output_tokens?: number } | undefined;
+      const um = msg?.usage_metadata as UsageMetadataLike | undefined;
       if (um) {
         input += um.input_tokens ?? 0;
         out += um.output_tokens ?? 0;
+        cacheRead += um.input_token_details?.cache_read ?? 0;
+        cacheWrite += um.input_token_details?.cache_creation ?? 0;
       }
     }
   }
@@ -41,7 +44,19 @@ export function usageFromLLMResult(output: LLMResult): TokenUsage {
       out += tu.completionTokens ?? tu.completion_tokens ?? tu.output_tokens ?? 0;
     }
   }
-  return { input, output: out };
+  return {
+    input,
+    output: out,
+    ...(cacheRead ? { cacheRead } : {}),
+    ...(cacheWrite ? { cacheWrite } : {}),
+  };
+}
+
+/** LangChain's `usage_metadata`, including the cache breakdown of input tokens. */
+interface UsageMetadataLike {
+  input_tokens?: number;
+  output_tokens?: number;
+  input_token_details?: { cache_read?: number; cache_creation?: number };
 }
 
 /** The model that served a result, as reported on the response itself. */
@@ -114,6 +129,8 @@ export class BudgetMeter extends BaseCallbackHandler {
     const usage = usageFromLLMResult(output);
     this.total.input += usage.input;
     this.total.output += usage.output;
+    if (usage.cacheRead) this.total.cacheRead = (this.total.cacheRead ?? 0) + usage.cacheRead;
+    if (usage.cacheWrite) this.total.cacheWrite = (this.total.cacheWrite ?? 0) + usage.cacheWrite;
 
     const served = (runId ? this.modelByRun.get(runId) : undefined) ?? modelFromResult(output);
     if (runId) this.modelByRun.delete(runId);

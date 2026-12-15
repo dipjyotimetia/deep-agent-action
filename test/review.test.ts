@@ -8,7 +8,15 @@ import {
   applySuggestion,
   partitionApplicableFindings,
   applyReviewSuggestions,
+  commentableLines,
+  partitionCommentable,
+  postReview,
+  lastReviewedSha,
+  filesChangedSince,
+  fetchOwnReviewComments,
+  dropAlreadyCommented,
 } from "../src/github/review.js";
+import { makeContext, mockOctokit } from "./mockContext.js";
 
 describe("parseFindings", () => {
   test("parses well-formed findings", () => {
@@ -253,5 +261,195 @@ describe("applyReviewSuggestions", () => {
     expect(applied).toEqual([]);
     expect(unhandled).toEqual(findings);
     expect(readFileSync(outside, "utf8")).toBe("outside\n");
+  });
+});
+
+describe("commentable lines", () => {
+  const patch = [
+    "@@ -1,3 +1,4 @@",
+    " keep",
+    "-old",
+    "+new",
+    "+added",
+    " tail",
+    "@@ -20,2 +21,2 @@",
+    " ctx",
+    "+late",
+    "\\ No newline at end of file",
+  ].join("\n");
+
+  test("covers added and context lines of every hunk, never removed ones", () => {
+    expect([...commentableLines(patch)].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 21, 22]);
+    expect(commentableLines(undefined).size).toBe(0);
+  });
+
+  test("findings outside the diff are folded, the rest stay inline", () => {
+    const files = [{ filename: "a.ts", patch }, { filename: "big.bin" }];
+    const { inline, folded } = partitionCommentable(
+      [
+        { path: "a.ts", line: 2, body: "in diff" },
+        { path: "a.ts", line: 10, body: "between hunks" },
+        { path: "a.ts", startLine: 2, line: 4, body: "range in diff" },
+        { path: "a.ts", startLine: 4, line: 21, body: "range across a gap" },
+        { path: "big.bin", line: 1, body: "no patch" },
+        { path: "other.ts", line: 1, body: "not changed" },
+      ],
+      files,
+    );
+    expect(inline.map((f) => f.body)).toEqual(["in diff", "range in diff"]);
+    expect(folded.map((f) => f.body)).toEqual([
+      "between hunks",
+      "range across a gap",
+      "no patch",
+      "not changed",
+    ]);
+  });
+});
+
+describe("postReview", () => {
+  const patch = "@@ -1,1 +1,2 @@\n ctx\n+new";
+  const ctx = makeContext({ isPR: true, entityNumber: 7 });
+
+  test("one out-of-diff finding no longer drops the other inline comments", async () => {
+    const calls: any[] = [];
+    const octokit = mockOctokit({
+      pulls: { createReview: async (args: any) => calls.push(args) },
+    });
+    await postReview(
+      octokit,
+      ctx,
+      {
+        summary: "S",
+        findings: [
+          { path: "a.ts", line: 2, body: "inline one" },
+          { path: "a.ts", startLine: 1, line: 2, body: "range" },
+          { path: "a.ts", line: 99, body: "outside" },
+        ],
+      },
+      [{ filename: "a.ts", patch }],
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].comments.map((c: any) => c.body)).toEqual(["inline one", "range"]);
+    expect(calls[0].comments[1]).toMatchObject({ start_line: 1, start_side: "RIGHT", line: 2 });
+    expect(calls[0].body).toContain("a.ts:99");
+  });
+
+  test("falls back to a summary-only review when GitHub still rejects the comments", async () => {
+    const calls: any[] = [];
+    const octokit = mockOctokit({
+      pulls: {
+        createReview: async (args: any) => {
+          calls.push(args);
+          if (args.comments) throw new Error("Unprocessable Entity");
+        },
+      },
+    });
+    await postReview(
+      octokit,
+      ctx,
+      { summary: "S", findings: [{ path: "a.ts", line: 2, body: "x" }] },
+      [{ filename: "a.ts", patch }],
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[1].comments).toBeUndefined();
+    expect(calls[1].body).toContain("a.ts:2");
+  });
+});
+
+describe("multi-line findings", () => {
+  test("start_line is kept only when it precedes line", () => {
+    const { findings } = parseFindings({
+      summary: "",
+      findings: [
+        { path: "a", line: 5, start_line: 3, body: "range" },
+        { path: "a", line: 5, start_line: 5, body: "same" },
+        { path: "a", line: 5, start_line: 9, body: "backwards" },
+      ],
+    });
+    expect(findings.map((f) => f.startLine)).toEqual([3, undefined, undefined]);
+  });
+
+  test("a range suggestion is never auto-applied", () => {
+    const { applicable, unhandled } = partitionApplicableFindings([
+      { path: "a", line: 5, startLine: 3, body: "r", suggestion: "x" },
+    ]);
+    expect(applicable).toHaveLength(0);
+    expect(unhandled).toHaveLength(1);
+  });
+});
+
+describe("incremental review helpers", () => {
+  test("lastReviewedSha finds the most recent reviewed commit", () => {
+    expect(lastReviewedSha([])).toBeUndefined();
+    expect(
+      lastReviewedSha([
+        { instruction: "a", summary: "", reviewedSha: "1111111" },
+        { instruction: "b", summary: "" },
+        { instruction: "c", summary: "", reviewedSha: "2222222" },
+        { instruction: "d", summary: "" },
+      ]),
+    ).toBe("2222222");
+  });
+
+  test("filesChangedSince falls back to a full review when GitHub can't compare", async () => {
+    const ctx = makeContext({ isPR: true, entityNumber: 7 });
+    const compare = (result: () => Promise<any>) =>
+      mockOctokit({ repos: { compareCommitsWithBasehead: result } });
+    expect(
+      await filesChangedSince(
+        compare(async () => ({ data: { status: "ahead", files: [{ filename: "x" }] } })),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toEqual(new Set(["x"]));
+    expect(
+      await filesChangedSince(
+        compare(async () => ({ data: { status: "diverged", files: [] } })),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toBeUndefined();
+    expect(
+      await filesChangedSince(
+        compare(async () => {
+          throw new Error("404");
+        }),
+        ctx,
+        "a",
+        "b",
+      ),
+    ).toBeUndefined();
+  });
+
+  test("only this action's still-current inline comments count as already said", async () => {
+    const octokit = {
+      rest: {
+        pulls: {
+          listReviewComments: async () => ({
+            data: [
+              { path: "a", line: 1, user: { login: "github-actions[bot]" } },
+              { path: "a", line: null, user: { login: "github-actions[bot]" } },
+              { path: "a", line: 3, user: { login: "alice" } },
+            ],
+          }),
+        },
+      },
+      paginate: async (fn: any, params: unknown) => (await fn(params)).data,
+    };
+    const own = await fetchOwnReviewComments(octokit as any, makeContext({ entityNumber: 7 }), {
+      login: "github-actions[bot]",
+    });
+    expect(own).toEqual([{ path: "a", line: 1 }]);
+    expect(
+      dropAlreadyCommented(
+        [
+          { path: "a", line: 1, body: "dup" },
+          { path: "a", line: 3, body: "keep" },
+        ],
+        own,
+      ).map((f) => f.body),
+    ).toEqual(["keep"]);
   });
 });

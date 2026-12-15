@@ -9,12 +9,9 @@ import { loadRepoConfig } from "./config/repoConfig.js";
 import { parseContext } from "./github/context.js";
 import { detectMode, isReviewRequest, isReviewAndFixRequest } from "./modes/detector.js";
 import { finalizeTriageRun, runTriageCheck, type TriageHandoff } from "./modes/triage.js";
-import { resolveToken } from "./github/auth.js";
-import { buildCiFixInstruction, isForkWorkflowRun, loadCiFailureInfo } from "./github/ciFailure.js";
+import { resolveToken, resolveTokenLogin } from "./github/auth.js";
+import { buildCiFixInstruction, loadCiFailureInfo } from "./github/ciFailure.js";
 import { makeOctokit, githubServerUrl, type Octokit } from "./github/client.js";
-import { forkRunAllowed } from "./github/fork.js";
-import { checkActorPermission } from "./github/validation/permissions.js";
-import { checkActorIsHuman } from "./github/validation/actor.js";
 import { checkContainsTrigger, extractInstruction } from "./github/validation/trigger.js";
 import {
   addEyesReaction,
@@ -22,6 +19,7 @@ import {
   findTrackingComment,
   updateTrackingComment,
   renderTrackingBody,
+  type TrackingAuthor,
   type TrackingState,
 } from "./github/comments.js";
 import { fetchThread, type ThreadInfo } from "./github/thread.js";
@@ -30,11 +28,13 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { createModel, requireProviderId } from "./agent/model.js";
 import { loadMcpTools, type McpHandle } from "./agent/mcp.js";
 import { prepareDockerImage } from "./agent/shellExec.js";
-import { buildRunBranchSuffix } from "./github/ops.js";
+import { buildRunBranchSuffix, deleteProposedBranches } from "./github/ops.js";
 import { runImplement } from "./flows/implement.js";
 import { assertShellIsolation } from "./flows/shared.js";
 import { runReview } from "./flows/review.js";
 import { smokeCheck } from "./smoke.js";
+import { listenForCancellation } from "./cancellation.js";
+import { authorizeRun } from "./gate.js";
 import { buildFailureRecord, emitOutputs } from "./outputs.js";
 import type { GitHubContext, Mode, RunRecord } from "./types.js";
 
@@ -54,6 +54,7 @@ async function resolvePrRefs(octokit: Octokit, ctx: GitHubContext): Promise<void
     ctx.prHeadRepoFullName = pr.head.repo?.full_name ?? undefined;
     ctx.prBaseRepoFullName = pr.base.repo?.full_name ?? undefined;
     ctx.prHeadRef = pr.head.ref;
+    ctx.prBaseRef = pr.base.ref;
   } catch {
     // Leave fork status undetermined; fork gating treats PRs as untrusted then.
   }
@@ -63,9 +64,10 @@ async function resolvePrRefs(octokit: Octokit, ctx: GitHubContext): Promise<void
 async function getOrCreateComment(
   octokit: Octokit,
   ctx: GitHubContext,
+  author: TrackingAuthor,
   body: string,
 ): Promise<number | undefined> {
-  const existing = await findTrackingComment(octokit, ctx);
+  const existing = await findTrackingComment(octokit, ctx, author);
   return upsertComment(octokit, ctx, existing?.id, body);
 }
 
@@ -88,6 +90,7 @@ async function run(): Promise<void> {
     await smokeCheck();
     return;
   }
+  const cancelSignal = listenForCancellation();
 
   const ctx = parseContext({
     eventName: context.eventName,
@@ -138,6 +141,12 @@ async function run(): Promise<void> {
     triageHandoff = await runTriageCheck({ ctx, config });
   }
   core.endGroup();
+
+  if (ctx.eventName === "pull_request" && ctx.eventAction === "closed") {
+    await cleanUpClosedPr(ctx);
+    await emitOutputs(record);
+    return;
+  }
 
   if (modeDetected === "noop" && !triageHandoff) {
     core.info("No trigger phrase / prompt for this event; exiting with no side effects.");
@@ -192,22 +201,32 @@ async function run(): Promise<void> {
     }));
   core.debug(`tokenSource=${tokenResult.source}`);
   const octokit = makeOctokit(tokenResult.token);
+  // Only comments written by this identity can be the sticky tracking comment.
+  const author: TrackingAuthor = {
+    login: tokenResult.login ?? (await resolveTokenLogin(octokit, tokenResult)),
+  };
 
   await resolvePrRefs(octokit, ctx);
 
-  // workflow_run CI-fix: never touch fork heads; always land behind approval.
+  // P0-3/P0-4: authorize before anything reads outside data on the run's behalf.
+  const gate = await authorizeRun({ octokit, ctx, config, triageHandoff: Boolean(triageHandoff) });
+  if (gate.kind === "refuse") {
+    core.endGroup();
+    await refuse(octokit, ctx, author, record, gate.reason);
+    return;
+  }
+  if (gate.kind === "ignore") {
+    core.info(`Ignoring non-human actor: ${gate.reason}`);
+    record.status = "refused";
+    core.endGroup();
+    await emitOutputs(record);
+    return;
+  }
+  if (gate.note) core.warning(gate.note);
+  if (gate.forceApproval) config = { ...config, requirePushApproval: true };
+
+  // workflow_run CI-fix: enrich the instruction with the failed jobs' logs.
   if (ctx.eventName === "workflow_run") {
-    if (isForkWorkflowRun(ctx)) {
-      core.endGroup();
-      await refuse(
-        octokit,
-        ctx,
-        record,
-        "Refusing workflow_run automation for a fork head (untrusted code/logs).",
-      );
-      return;
-    }
-    config = { ...config, requirePushApproval: true };
     const failure = await loadCiFailureInfo(octokit, ctx);
     if (failure) instruction = buildCiFixInstruction(instruction, failure);
   }
@@ -221,53 +240,6 @@ async function run(): Promise<void> {
   const mode: Mode = ctx.isPR && isReviewRequest(instruction) ? "review" : "agent";
   record.mode = mode;
   const applyFixes = mode === "review" && isReviewAndFixRequest(instruction);
-
-  // P0-4: fork-PR secret protection (before any agent execution).
-  const fork = forkRunAllowed(ctx, config.forkAllowLabel);
-  if (!fork.allowed) {
-    core.endGroup();
-    await refuse(octokit, ctx, record, fork.reason);
-    return;
-  }
-
-  // P0-3: authorization — independent checks run together. Ignore bots
-  // silently, except trusted automation events (same-repo workflow_run, or
-  // allow_automation_actors). Skipped for a triage handoff: runTriageCheck
-  // already verified this exact actor/repo pass the same checks moments ago.
-  if (!triageHandoff) {
-    const automationActorAllowed =
-      config.allowAutomationActors || (ctx.eventName === "workflow_run" && !isForkWorkflowRun(ctx));
-    const [human, perm] = await Promise.all([
-      checkActorIsHuman(octokit, ctx.actor),
-      automationActorAllowed
-        ? Promise.resolve({ ok: true as const, reason: undefined })
-        : checkActorPermission(octokit, {
-            owner: ctx.owner,
-            repo: ctx.repo,
-            username: ctx.actor,
-            allowed: config.allowedPermissions,
-          }),
-    ]);
-    if (!human.ok) {
-      if (automationActorAllowed) {
-        core.warning(
-          `Allowing non-human actor ${ctx.actor} for ${ctx.eventName} automation; landing stays approval-gated.`,
-        );
-        config = { ...config, requirePushApproval: true };
-      } else {
-        core.info(`Ignoring non-human actor: ${human.reason}`);
-        record.status = "refused";
-        core.endGroup();
-        await emitOutputs(record);
-        return;
-      }
-    }
-    if (!perm.ok) {
-      core.endGroup();
-      await refuse(octokit, ctx, record, perm.reason);
-      return;
-    }
-  }
   core.endGroup();
 
   const url = runUrl(ctx);
@@ -293,7 +265,7 @@ async function run(): Promise<void> {
     // hands off when its own lookup found none), so skip re-fetching it.
     const [, thread] = await Promise.all([
       addEyesReaction(octokit, ctx),
-      triageHandoff ? Promise.resolve<ThreadInfo>({}) : fetchThread(octokit, ctx),
+      triageHandoff ? Promise.resolve<ThreadInfo>({}) : fetchThread(octokit, ctx, author),
     ]);
     priorMemory = parseMemory(thread.trackingComment?.body);
     commentId = await upsertComment(
@@ -315,6 +287,7 @@ async function run(): Promise<void> {
         docker
           ? { image: docker, network: config.mcpSandboxNetwork, workspace: rootDir }
           : undefined,
+        { optional: config.mcpOptional },
       );
     }
 
@@ -343,6 +316,17 @@ async function run(): Promise<void> {
       activeModel = modelFor(activeModelSpec);
       record.model = activeModelSpec;
     }
+    // Also keep the fallback ready for mid-run failures of the primary.
+    let fallbackModel: BaseChatModel | undefined;
+    if (config.fallbackModel && activeModelSpec !== config.fallbackModel) {
+      try {
+        fallbackModel = modelFor(config.fallbackModel);
+      } catch (err) {
+        core.warning(
+          `Fallback model ${config.fallbackModel} failed to initialize (${err instanceof Error ? err.message : err}); continuing without it.`,
+        );
+      }
+    }
     core.debug(`mode=${mode} model=${activeModelSpec} applyFixes=${applyFixes}`);
     core.endGroup();
 
@@ -354,6 +338,7 @@ async function run(): Promise<void> {
       tokenSource: tokenResult.source,
       appSlug: tokenResult.appSlug,
       model: activeModel,
+      fallbackModel,
       modelFor,
       instruction,
       repoConfig,
@@ -367,6 +352,8 @@ async function run(): Promise<void> {
       priorMemory,
       threadContext: thread.context,
       artifactDir,
+      cancelSignal,
+      author,
     };
 
     core.startGroup(mode === "review" ? "Review" : "Implement");
@@ -423,10 +410,38 @@ async function run(): Promise<void> {
   }
 }
 
+/**
+ * A closed PR no longer needs the proposed branches earlier runs pushed for it.
+ * Only the action's own `deep-agent/proposed/<n>-*` namespace is touched; a
+ * failure (e.g. a fork PR's read-only token) is a warning, never a failed job.
+ */
+async function cleanUpClosedPr(ctx: GitHubContext): Promise<void> {
+  try {
+    const { token } = await resolveToken({
+      owner: ctx.owner,
+      repo: ctx.repo,
+      appId: core.getInput("app_id") || process.env.APP_ID,
+      privateKey: core.getInput("app_private_key") || process.env.APP_PRIVATE_KEY,
+      githubToken: core.getInput("github_token") || process.env.GITHUB_TOKEN,
+    });
+    const deleted = await deleteProposedBranches(makeOctokit(token), ctx);
+    core.info(
+      deleted.length
+        ? `Deleted ${deleted.length} proposed branch(es): ${deleted.join(", ")}`
+        : "No proposed branches to clean up.",
+    );
+  } catch (err) {
+    core.warning(
+      `Could not clean up proposed branches: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 /** Post a refusal comment (when possible), set status, emit outputs, and exit cleanly. */
 async function refuse(
   octokit: Octokit,
   ctx: GitHubContext,
+  author: TrackingAuthor,
   record: RunRecord,
   reason: string,
 ): Promise<void> {
@@ -437,6 +452,7 @@ async function refuse(
     await getOrCreateComment(
       octokit,
       ctx,
+      author,
       renderTrackingBody({ status: "refused", error: reason }),
     ).catch(() => {});
   }

@@ -60,6 +60,8 @@ export interface RunAgentStreamOptions {
   recursionLimit: number;
   /** Abort repeated identical tool calls that make no canonical todo progress. */
   maxRepeatedToolCalls?: number;
+  /** Aborted when the workflow run is cancelled; the run stops early like a budget stop. */
+  cancelSignal?: AbortSignal;
 }
 
 /** The options `runAgentStream` passes to the graph's `stream`. */
@@ -223,6 +225,13 @@ export async function runAgentStream<Input>(
   const controller = new AbortController();
   const meter = new BudgetMeter(options.budget?.model ?? "", options.budget ?? {}, controller);
   let timedOut = false;
+  let cancelled = false;
+  const onCancel = () => {
+    cancelled = true;
+    controller.abort();
+  };
+  if (options.cancelSignal?.aborted) onCancel();
+  else options.cancelSignal?.addEventListener("abort", onCancel, { once: true });
   const timer =
     options.maxRuntimeMs != null
       ? setTimeout(() => {
@@ -304,7 +313,9 @@ export async function runAgentStream<Input>(
     // If the meter or the runtime timer deliberately aborted, whatever
     // cancellation error the stream produced is a clean early stop, not a
     // failure — swallow it regardless of its shape. Any other error propagates.
-    if (!meter.stopped && !timedOut && !stalled && !isRecursionLimitError(err)) throw err;
+    if (!meter.stopped && !timedOut && !cancelled && !stalled && !isRecursionLimitError(err)) {
+      throw err;
+    }
     if (!meter.stopped && !timedOut && !stalled && isRecursionLimitError(err)) {
       stalled = true;
       stopDetail = "The agent reached its recursion ceiling without a stop condition.";
@@ -313,6 +324,7 @@ export async function runAgentStream<Input>(
     // Without this a pending timer keeps the process alive past the run (or
     // fires an abort after a successful completion).
     if (timer) clearTimeout(timer);
+    options.cancelSignal?.removeEventListener("abort", onCancel);
   }
 
   // Final mirror so the closing plan state is always reflected.
@@ -324,16 +336,22 @@ export async function runAgentStream<Input>(
   // message-summed total (covers providers that report usage on messages but
   // not via callbacks), so the callback path can never under-report.
   const summed = sumTokens(finalMessages);
-  const tokens = {
+  const cacheRead = Math.max(meter.total.cacheRead ?? 0, summed.cacheRead ?? 0);
+  const cacheWrite = Math.max(meter.total.cacheWrite ?? 0, summed.cacheWrite ?? 0);
+  const tokens: TokenUsage = {
     input: Math.max(meter.total.input, summed.input),
     output: Math.max(meter.total.output, summed.output),
+    ...(cacheRead ? { cacheRead } : {}),
+    ...(cacheWrite ? { cacheWrite } : {}),
   };
   const costUsd = meter.costUsd;
   return {
     todos,
     summary: lastAiText(finalMessages),
     tokens,
-    stopped: meter.stopped ?? (timedOut ? "timeout" : stalled ? "stalled" : undefined),
+    stopped:
+      meter.stopped ??
+      (cancelled ? "cancelled" : timedOut ? "timeout" : stalled ? "stalled" : undefined),
     ...(stopDetail ? { stopDetail } : {}),
     activities,
     ...(costUsd !== undefined ? { costUsd } : {}),
@@ -345,13 +363,17 @@ export async function runAgentStream<Input>(
 function sumTokens(messages: BaseMessage[]): TokenUsage {
   let input = 0;
   let output = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
   for (const msg of messages) {
     if (isAIMessage(msg) && msg.usage_metadata) {
       input += msg.usage_metadata.input_tokens ?? 0;
       output += msg.usage_metadata.output_tokens ?? 0;
+      cacheRead += msg.usage_metadata.input_token_details?.cache_read ?? 0;
+      cacheWrite += msg.usage_metadata.input_token_details?.cache_creation ?? 0;
     }
   }
-  return { input, output };
+  return { input, output, cacheRead, cacheWrite };
 }
 
 /** The text of the last AI message in the final state (the agent's closing summary). */

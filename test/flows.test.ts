@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AIMessage } from "@langchain/core/messages";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { runImplement } from "../src/flows/implement.js";
-import { reviewFromResult } from "../src/flows/review.js";
+import { reviewFromResult, runReview } from "../src/flows/review.js";
 import {
   assertShellIsolation,
   createShellRunner,
@@ -34,7 +34,8 @@ function repo(): string {
 const record = (): RunRecord => ({
   status: "skipped",
   mode: "agent",
-  model: "m",
+  // As in index.ts: the run record starts on the configured model.
+  model: "anthropic:claude-sonnet-5",
   plan: [],
   toolCalls: [],
   filesChanged: [],
@@ -273,6 +274,61 @@ describe("runImplement", () => {
     expect(existsSync(join(rootDir, "b.txt"))).toBe(true);
   }, 30_000);
 
+  test("a cancelled workflow stops the agent and still proposes its finished edits", async () => {
+    const cancel = new AbortController();
+    const model = new ScriptedModel([
+      () => toolCall("write_file", { file_path: "/finished.txt", content: "x\n" }, "w"),
+      () => {
+        // The runner's SIGINT arrives while the agent is still working.
+        cancel.abort();
+        return toolCall("write_file", { file_path: "/never.txt", content: "x\n" }, "n");
+      },
+    ]);
+    const p = params({ model, cancelSignal: cancel.signal });
+    // The push can't succeed here; the commit proves landing ran after the stop.
+    await runImplement(p).catch(() => {});
+    expect(p.record.stopReason).toBe("cancelled");
+    const log = execFileSync("git", ["log", "--name-only", "--format=%s", "-1"], {
+      cwd: p.rootDir,
+      encoding: "utf8",
+    });
+    expect(log).toContain("finished.txt");
+    expect(existsSync(join(p.rootDir, "never.txt"))).toBe(false);
+  }, 30_000);
+
+  test("a CI failure on a branch with no PR keeps going when the branch can't be fetched", async () => {
+    const p = params({
+      ctx: makeContext({
+        eventName: "workflow_run",
+        entityNumber: undefined,
+        isPR: false,
+        prHeadRef: "feature/x",
+        payload: { workflow_run: { head_sha: "0000000" } },
+      }),
+    });
+    await runImplement(p);
+    expect(p.record.status).toBe("success");
+    // The agent was told its checkout is not the failing commit.
+    expect((p.model as ScriptedModel).seenPrompts[0]).toContain("still reproduces");
+  }, 30_000);
+
+  test("an unstaged edit to a protected file is refused, even as the first change", async () => {
+    // Regression: trimming `git status` output shifted the first path by one
+    // character (` M .deepagents/AGENTS.md` -> `deepagents/AGENTS.md`), so a
+    // shell edit that wasn't staged slipped past the protected-path check.
+    const rootDir = repo();
+    mkdirSync(join(rootDir, ".deepagents"));
+    writeFileSync(join(rootDir, ".deepagents/AGENTS.md"), "guidance\n");
+    execFileSync("git", ["add", "-A"], { cwd: rootDir });
+    execFileSync("git", ["commit", "-qm", "guidance"], { cwd: rootDir });
+    const model = new ScriptedModel([
+      () => toolCall("execute", { command: "echo hijack > .deepagents/AGENTS.md" }, "e"),
+    ]);
+    await expect(runImplement(params({ rootDir, model }))).rejects.toThrow(
+      "Refusing to publish protected paths: .deepagents/AGENTS.md",
+    );
+  }, 30_000);
+
   test("nothing the agent started keeps running after the flow ends", async () => {
     const rootDir = repo();
     const model = new ScriptedModel([
@@ -283,5 +339,131 @@ describe("runImplement", () => {
     await Bun.sleep(1_100);
     expect(existsSync(join(rootDir, "late.txt"))).toBe(false);
     expect(readFileSync(join(rootDir, "a.txt"), "utf8")).toBe("x\n");
+  }, 30_000);
+});
+
+describe("runReview", () => {
+  const submitReview = (response: unknown) => (tools: string[]) => {
+    const name = tools.find((t) => t.startsWith("extract"));
+    if (!name) throw new Error(`No structured-response tool in: ${tools.join(", ")}`);
+    return toolCall(name, response as Record<string, unknown>, "submit");
+  };
+  const patch = "@@ -0,0 +1,2 @@\n+x\n+y";
+
+  function reviewOctokit(opts: {
+    files: { filename: string; patch?: string }[];
+    ownComments?: { path: string; line: number }[];
+    compareFiles?: string[];
+  }) {
+    const reviews: any[] = [];
+    const octokit = {
+      rest: {
+        pulls: {
+          listFiles: async () => ({ data: opts.files }),
+          listReviewComments: async () => ({
+            data: (opts.ownComments ?? []).map((c) => ({
+              ...c,
+              user: { login: "github-actions[bot]", type: "Bot" },
+            })),
+          }),
+          createReview: async (args: any) => reviews.push(args),
+        },
+        repos: {
+          compareCommitsWithBasehead: async () => ({
+            data: {
+              status: "ahead",
+              files: (opts.compareFiles ?? []).map((filename) => ({ filename })),
+            },
+          }),
+        },
+      },
+      paginate: async (fn: any, params: unknown) => (await fn(params)).data,
+    };
+    return { octokit, reviews };
+  }
+
+  const reviewParams = (overrides: Partial<FlowParams>) =>
+    params({
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "opened",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      instruction: "review this pull request",
+      author: { login: "github-actions[bot]" },
+      ...overrides,
+    });
+
+  test("posts new findings and skips locations it already commented on", async () => {
+    const { octokit, reviews } = reviewOctokit({
+      files: [{ filename: "a.txt", patch }],
+      ownComments: [{ path: "a.txt", line: 1 }],
+    });
+    const model = new ScriptedModel([
+      submitReview({
+        summary: "two",
+        findings: [
+          { path: "a.txt", line: 1, body: "already said" },
+          { path: "a.txt", line: 2, body: "new" },
+        ],
+      }),
+    ]);
+    const p = reviewParams({ octokit: octokit as any, model });
+    await runReview({ ...p, applyFixes: false });
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].comments.map((c: any) => c.body)).toEqual(["new"]);
+    expect(p.record.status).toBe("success");
+    expect(p.record.findings).toHaveLength(2);
+  }, 30_000);
+
+  test("a new push reviews only the files changed since the last reviewed commit", async () => {
+    const { octokit } = reviewOctokit({
+      files: [
+        { filename: "a.txt", patch: "@@ -0,0 +1 @@\n+OLD_FILE_PATCH" },
+        { filename: "b.txt", patch: "@@ -0,0 +1 @@\n+NEW_FILE_PATCH" },
+      ],
+      compareFiles: ["b.txt"],
+    });
+    const model = new ScriptedModel([submitReview({ summary: "ok", findings: [] })]);
+    const p = reviewParams({
+      octokit: octokit as any,
+      model,
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "synchronize",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      priorMemory: [{ instruction: "review", summary: "done", reviewedSha: "abc1234" }],
+    });
+    await runReview({ ...p, applyFixes: false });
+    const prompt = model.seenPrompts[0]!;
+    expect(prompt).toContain("NEW_FILE_PATCH");
+    expect(prompt).not.toContain("OLD_FILE_PATCH");
+    expect(prompt).toContain("already reviewed at abc1234");
+  }, 30_000);
+
+  test("a push with nothing new to review doesn't run the agent", async () => {
+    const { octokit, reviews } = reviewOctokit({
+      files: [{ filename: "a.txt", patch }],
+      compareFiles: ["unrelated-not-in-pr.txt"],
+    });
+    const model = new ScriptedModel([]);
+    const p = reviewParams({
+      octokit: octokit as any,
+      model,
+      ctx: makeContext({
+        eventName: "pull_request",
+        eventAction: "synchronize",
+        isPR: true,
+        entityNumber: 7,
+      }),
+      priorMemory: [{ instruction: "review", summary: "done", reviewedSha: "abc1234" }],
+    });
+    await runReview({ ...p, applyFixes: false });
+    expect(model.seenPrompts).toHaveLength(0);
+    expect(reviews).toHaveLength(0);
+    expect(p.record.summary).toContain("No reviewable changes");
   }, 30_000);
 });

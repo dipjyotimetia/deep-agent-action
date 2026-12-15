@@ -23,7 +23,7 @@ A point-in-time audit of the action's feature surface against best practices for
 - **Ready-made `task` presets** (`fix-ci`, `changelog`, `docs`, `maintenance`, `security-audit`) with default instructions and system-prompt suffixes.
 - **`workflow_run` CI auto-fix** that downloads failed job logs, refuses fork heads, and always approval-gates landing.
 - **Discrete structured outputs** (`mode`, `task`, `summary`, `files_changed*`, token/cost fields, `findings_json`) for downstream workflow steps.
-- **`fallback_model`** for primary model construction failures.
+- **`fallback_model`** for primary model construction failures and mid-run provider failures (implement mode).
 
 ## Gaps closed by this review
 
@@ -51,4 +51,3 @@ These are real gaps versus the strongest agentic actions, each big enough to des
 - **Cost-table coverage.** `src/agent/cost.ts` prices the major Anthropic/OpenAI/Gemini families; Bedrock/Vertex model ids and newer models fall back to token-only reporting (pair `max_cost_usd` with `max_total_tokens` meanwhile).
 - **A default sandbox image.** The image must supply each repository's toolchain, so there is no built-in one, and trusted runs without an image still use the runner, with a warning.
 - **Budget fail-open on silent providers.** A provider reporting neither `usage_metadata` nor `llmOutput.tokenUsage` contributes zero to the meter, so token caps can't bind for it. `max_runtime_minutes` now provides a provider-independent backstop.
-- **Cancellation handling.** A cancelled workflow job currently strands the tracking comment on "Working on it…"; a small cleanup path (or a `cancel-in-progress` note) would close the loop.

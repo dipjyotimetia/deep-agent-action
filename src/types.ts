@@ -6,6 +6,7 @@
 export type SupportedEventName =
   | "issue_comment"
   | "pull_request_review_comment"
+  | "pull_request_review"
   | "issues"
   | "pull_request"
   | "workflow_dispatch"
@@ -23,6 +24,14 @@ export type ParsedEventName = SupportedEventName | "other";
  */
 export type Mode = "agent" | "review" | "noop";
 
+/** The diff position of an inline pull request review comment. */
+export interface ReviewCommentLocation {
+  path: string;
+  line?: number;
+  startLine?: number;
+  diffHunk?: string;
+}
+
 /** Normalized, provider-agnostic view of the triggering GitHub event. */
 export interface GitHubContext {
   eventName: ParsedEventName;
@@ -37,6 +46,16 @@ export interface GitHubContext {
   isPR: boolean;
   /** The comment / issue / PR body text that may contain the trigger phrase. */
   triggerText?: string;
+  /**
+   * For an `edited` event, the trigger text before the edit (from the payload's
+   * `changes`). Lets an edit trigger only when it adds the trigger phrase.
+   */
+  previousTriggerText?: string;
+  /**
+   * Where an inline review comment that triggered the run sits in the diff, so
+   * "@agent fix this" knows what "this" is.
+   */
+  reviewCommentLocation?: ReviewCommentLocation;
   /** The id of the comment that triggered the run, when applicable. */
   commentId?: number;
   /** True when this is a PR review comment (uses the pulls review-comment API). */
@@ -45,6 +64,8 @@ export interface GitHubContext {
   prHeadRepoFullName?: string;
   prBaseRepoFullName?: string;
   prHeadRef?: string;
+  /** The PR's base branch, fetched alongside the head so the agent can diff against it. */
+  prBaseRef?: string;
   /** Labels on the issue/PR, used for maintainer gating of fork runs. */
   labels: string[];
   /** The label just added by this specific `labeled` event, if any. */
@@ -153,6 +174,8 @@ export interface ConfigBase {
   triageMaxFailedAttempts: number;
   /** Raw MCP server config JSON (optional); empty string when unset. */
   mcpConfig: string;
+  /** When true, MCP servers that fail to load are skipped instead of failing the run. */
+  mcpOptional: boolean;
   /** Optional validated deepagents harness profile. */
   harnessProfile?: import("deepagents").HarnessProfile;
   /** Optional validated deepagents filesystem permission rules. */
@@ -181,15 +204,20 @@ export type Config = ConfigBase & ShellSandboxConfig;
 
 /** Token usage for a run. */
 export interface TokenUsage {
+  /** All input tokens, cached ones included. */
   input: number;
   output: number;
+  /** Of `input`, tokens read from the provider's prompt cache (billed at a discount). */
+  cacheRead?: number;
+  /** Of `input`, tokens written to the prompt cache (billed at a premium on some providers). */
+  cacheWrite?: number;
 }
 
 /** Outcome status surfaced as the `status` output. */
 export type RunStatus = "success" | "skipped" | "refused" | "failed";
 
 /** Why a run was deliberately stopped early (partial work lands for review). */
-export type StopReason = "budget" | "timeout" | "stalled";
+export type StopReason = "budget" | "timeout" | "stalled" | "cancelled";
 
 /** One recorded tool invocation for the audit record. */
 export interface ToolCallRecord {

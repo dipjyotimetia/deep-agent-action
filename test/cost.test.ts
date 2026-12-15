@@ -77,3 +77,26 @@ describe("evaluateBudget", () => {
     expect(v.reason).toContain("token budget");
   });
 });
+
+describe("cache-aware pricing", () => {
+  test("cache reads cost a tenth of input for Claude, cache writes a premium", () => {
+    const m = 1_000_000;
+    // 1M input of which 900k cache reads: 100k * $3 + 900k * $0.30 = $0.57.
+    expect(estimateCostUsd("claude-sonnet-5", { input: m, output: 0, cacheRead: 900_000 })).toBe(
+      0.57,
+    );
+    // 1M input, all cache writes: $3.75.
+    expect(estimateCostUsd("claude-sonnet-5", { input: m, output: 0, cacheWrite: m })).toBe(3.75);
+    // No breakdown: everything at the base rate, as before.
+    expect(estimateCostUsd("claude-sonnet-5", { input: m, output: 0 })).toBe(3);
+  });
+
+  test("current Opus is priced below the original Opus generation", () => {
+    const usage = { input: 1_000_000, output: 0 };
+    expect(estimateCostUsd("claude-opus-5", usage)).toBe(5);
+    expect(estimateCostUsd("claude-opus-4-5", usage)).toBe(5);
+    expect(estimateCostUsd("claude-opus-4-1", usage)).toBe(15);
+    expect(estimateCostUsd("claude-opus-4-20250514", usage)).toBe(15);
+    expect(estimateCostUsd("claude-3-opus-20240229", usage)).toBe(15);
+  });
+});

@@ -401,3 +401,47 @@ describe("runAgentStream", () => {
     expect(seen).toEqual([150, 400]);
   });
 });
+
+describe("runAgentStream cancellation", () => {
+  test("a cancelled workflow stops the run cleanly with stopped='cancelled'", async () => {
+    const cancel = new AbortController();
+    const agent = {
+      stream: async function* (_input: unknown, config: any) {
+        yield { messages: [new AIMessage("partial")] };
+        cancel.abort();
+        await new Promise<void>((resolve) => {
+          if (config.signal.aborted) return resolve();
+          config.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        throw new Error("Aborted");
+      },
+    };
+    const result = await runAgentStream(
+      agent,
+      {},
+      { threadId: "t", debounceMs: 0, recursionLimit: 10, cancelSignal: cancel.signal },
+    );
+    expect(result.stopped).toBe("cancelled");
+    expect(result.summary).toBe("partial");
+  });
+
+  test("an already-cancelled signal stops before the agent does any work", async () => {
+    const cancel = new AbortController();
+    cancel.abort();
+    let sawAborted = false;
+    const agent = {
+      stream: async function* (_input: unknown, config: any) {
+        sawAborted = config.signal.aborted;
+        if (sawAborted) throw new Error("Aborted");
+        yield { messages: [new AIMessage("unreachable")] };
+      },
+    };
+    const result = await runAgentStream(
+      agent,
+      {},
+      { threadId: "t", debounceMs: 0, recursionLimit: 10, cancelSignal: cancel.signal },
+    );
+    expect(sawAborted).toBe(true);
+    expect(result.stopped).toBe("cancelled");
+  });
+});

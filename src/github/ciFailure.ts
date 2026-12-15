@@ -41,6 +41,21 @@ export function isForkWorkflowRun(ctx: GitHubContext): boolean {
 }
 
 /**
+ * Pure: a note for the agent when the branch it is working on is no longer the
+ * commit whose failure it was given, so it checks whether the failure still
+ * reproduces instead of "fixing" code that already changed.
+ */
+export function ciHeadMovedNote(failedSha: string | undefined, currentSha: string): string {
+  if (!failedSha || currentSha.startsWith(failedSha) || failedSha.startsWith(currentSha)) return "";
+  return [
+    "",
+    "## Note on the checkout",
+    `The failure above was on commit ${failedSha}, but the branch has since moved to ${currentSha}.`,
+    "Check whether the failure still reproduces on the current code before changing anything.",
+  ].join("\n");
+}
+
+/**
  * Fetch failed-job log tails for a workflow run. Best-effort: network/API
  * failures yield an empty excerpt so the agent can still attempt a fix from
  * metadata alone.

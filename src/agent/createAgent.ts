@@ -10,7 +10,7 @@ import {
   type FilesystemPermission,
   type HarnessProfile,
 } from "deepagents";
-import { todoListMiddleware, toolStrategy } from "langchain";
+import { modelFallbackMiddleware, todoListMiddleware, toolStrategy } from "langchain";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { DynamicStructuredTool } from "@langchain/core/tools";
 import { ReviewResponseSchema } from "../github/review.js";
@@ -64,6 +64,11 @@ export type BuildAgentOptions = BuildAgentCommonOptions &
         extraTools?: DynamicStructuredTool[];
         /** Executes approved shell commands; the caller terminates it before landing. */
         shellRunner?: ShellRunner;
+        /**
+         * Model to retry a failed call with, mid-run (provider outage, quota,
+         * overload). Construction-time failures are handled by the caller.
+         */
+        fallbackModel?: BaseChatModel;
       }
     | {
         mode: "review";
@@ -283,7 +288,12 @@ function buildImplementAgent(
     permissions: policy.permissions,
     // The harness made todos opt-in; plans, progress mirroring, `@agent resume`,
     // and the stall guard's progress signal all depend on them.
-    middleware: [todoListMiddleware()],
+    middleware: [
+      todoListMiddleware(),
+      // wrapModelCall, not afterModel: a model call that throws is retried once
+      // on the fallback, after the provider client's own retries are spent.
+      ...(opts.fallbackModel ? [modelFallbackMiddleware(opts.fallbackModel)] : []),
+    ],
     tools: extraTools,
     ...(subagents.length ? { subagents } : {}),
     memory: policy.memory,

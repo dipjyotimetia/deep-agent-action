@@ -124,6 +124,41 @@ describe("implement mode tool surface", () => {
   });
 });
 
+describe("mid-run model fallback", () => {
+  test("a failing primary call is retried on the fallback and the run completes", async () => {
+    const failing = new ScriptedModel([
+      () => {
+        throw new Error("529 overloaded");
+      },
+    ]);
+    const fallback = new ScriptedModel([
+      () =>
+        toolCall("write_todos", { todos: [{ content: "via fallback", status: "completed" }] }, "f"),
+    ]);
+    const agent = buildAgent({
+      ...common(repo(), failing),
+      mode: "implement",
+      fallbackModel: fallback,
+    } as ImplementAgentOptions);
+    const result = await runAgentStream(agent, input, streamOpts);
+    expect(result.todos).toEqual([{ content: "via fallback", status: "completed" }]);
+    expect(fallback.seenTools[0]).toEqual(expect.arrayContaining(["write_todos", "execute"]));
+  });
+
+  test("without a fallback the provider error still fails the run", async () => {
+    const failing = new ScriptedModel([
+      () => {
+        throw new Error("529 overloaded");
+      },
+    ]);
+    const agent = buildAgent({
+      ...common(repo(), failing),
+      mode: "implement",
+    } as ImplementAgentOptions);
+    await expect(runAgentStream(agent, input, streamOpts)).rejects.toThrow("529 overloaded");
+  });
+});
+
 describe("permission floor reaches every agent", () => {
   const attempts = (prefix: string): ScriptStep[] => [
     () => toolCall("write_file", { file_path: "/.deepagents/new.md", content: "x" }, `${prefix}1`),

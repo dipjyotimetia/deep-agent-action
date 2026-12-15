@@ -10,6 +10,45 @@ describe("parseEventName", () => {
 });
 
 describe("parseContext", () => {
+  test("rebuilds the text before an edit from the payload's changes", () => {
+    const issueEdit = parseContext(
+      makeRaw({
+        eventName: "issues",
+        payload: {
+          action: "edited",
+          issue: { number: 3, title: "Bug", body: "@agent fix it", labels: [] },
+          changes: { body: { from: "fix it" } },
+        },
+      }),
+    );
+    expect(issueEdit.previousTriggerText).toBe("Bug\n\nfix it");
+
+    const commentEdit = parseContext(
+      makeRaw({
+        payload: {
+          action: "edited",
+          issue: { number: 3, labels: [] },
+          comment: { id: 1, body: "@agent go" },
+          changes: { body: { from: "go" } },
+        },
+      }),
+    );
+    expect(commentEdit.previousTriggerText).toBe("go");
+
+    // No `changes`: treated as unchanged.
+    const bare = parseContext(
+      makeRaw({
+        payload: {
+          action: "edited",
+          issue: { number: 3, labels: [] },
+          comment: { id: 1, body: "@agent go" },
+        },
+      }),
+    );
+    expect(bare.previousTriggerText).toBe("@agent go");
+    expect(parseContext(makeRaw()).previousTriggerText).toBeUndefined();
+  });
+
   test("normalizes an issue_comment event", () => {
     const ctx = parseContext(makeRaw());
     expect(ctx.owner).toBe("acme");
@@ -168,5 +207,55 @@ describe("parseContext", () => {
 
   test("maps an unsupported webhook name to other before routing", () => {
     expect(parseContext(makeRaw({ eventName: "push" })).eventName).toBe("other");
+  });
+});
+
+describe("review events", () => {
+  test("a submitted review's body is the trigger text, on a PR", () => {
+    const ctx = parseContext(
+      makeRaw({
+        eventName: "pull_request_review",
+        payload: {
+          action: "submitted",
+          review: { body: "@agent tighten the error handling" },
+          pull_request: {
+            number: 4,
+            head: { ref: "f", repo: { full_name: "acme/widgets" } },
+            labels: [],
+          },
+        },
+      }),
+    );
+    expect(ctx.eventName).toBe("pull_request_review");
+    expect(ctx.isPR).toBe(true);
+    expect(ctx.entityNumber).toBe(4);
+    expect(ctx.triggerText).toBe("@agent tighten the error handling");
+  });
+
+  test("an inline review comment carries its file, lines and hunk", () => {
+    const ctx = parseContext(
+      makeRaw({
+        eventName: "pull_request_review_comment",
+        payload: {
+          action: "created",
+          comment: {
+            id: 9,
+            body: "@agent rename this",
+            path: "src/a.ts",
+            line: 12,
+            start_line: 10,
+            diff_hunk: "@@ -1 +1 @@\n+const x = 1;",
+          },
+          pull_request: { number: 4, labels: [] },
+        },
+      }),
+    );
+    expect(ctx.reviewCommentLocation).toEqual({
+      path: "src/a.ts",
+      line: 12,
+      startLine: 10,
+      diffHunk: "@@ -1 +1 @@\n+const x = 1;",
+    });
+    expect(parseContext(makeRaw()).reviewCommentLocation).toBeUndefined();
   });
 });
