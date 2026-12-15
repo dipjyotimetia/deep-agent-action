@@ -706,13 +706,23 @@ export async function landChanges(params: {
   };
 }
 
-/** Resolve the bot commit identity from the App slug (or a generic fallback). */
+/** The identity GitHub uses for the workflow's own token. */
+export const GITHUB_ACTIONS_IDENTITY = {
+  name: "github-actions[bot]",
+  email: "41898282+github-actions[bot]@users.noreply.github.com",
+} as const;
+
+/**
+ * Commit identity for the control plane. Without an App slug this is the fixed
+ * github-actions[bot] identity: looking up a made-up bot name would attribute
+ * commits to whoever registered that name on GitHub.
+ */
 export async function resolveBotIdentity(
   octokit: Octokit,
   appSlug: string | undefined,
 ): Promise<{ name: string; email: string }> {
-  const slug = appSlug ?? "deep-agent";
-  const login = `${slug}[bot]`;
+  if (!appSlug) return { ...GITHUB_ACTIONS_IDENTITY };
+  const login = `${appSlug}[bot]`;
   try {
     const { data } = await octokit.rest.users.getByUsername({ username: login });
     return { name: login, email: `${data.id}+${login}@users.noreply.github.com` };

@@ -195,3 +195,64 @@ describe("isResumeRequest", () => {
     expect(isResumeRequest("please continue with this")).toBe(false);
   });
 });
+
+describe("detectMode: events that don't add a mention", () => {
+  const body = "@agent fix the parser";
+  const issue = { eventName: "issues" as const, triggerText: body };
+
+  test("labeling or assigning an issue that mentions the agent doesn't re-run it", () => {
+    for (const eventAction of ["labeled", "assigned"]) {
+      const ctx = makeContext({
+        ...issue,
+        eventAction,
+        eventLabel: "documentation",
+        eventAssignee: "bob",
+      });
+      expect(detectMode(ctx, { triggerPhrase: phrase, autoRunLabel: "agent-run" })).toBe("noop");
+    }
+  });
+
+  test("the configured label or assignee still triggers", () => {
+    expect(
+      detectMode(makeContext({ ...issue, eventAction: "labeled", eventLabel: "agent-run" }), {
+        triggerPhrase: phrase,
+        autoRunLabel: "agent-run",
+      }),
+    ).toBe("agent");
+    expect(
+      detectMode(makeContext({ ...issue, eventAction: "assigned", eventAssignee: "bot-user" }), {
+        triggerPhrase: phrase,
+        autoRunAssignee: "bot-user",
+      }),
+    ).toBe("agent");
+  });
+
+  test("an edit triggers only when it adds the phrase", () => {
+    const unchanged = makeContext({
+      ...issue,
+      eventAction: "edited",
+      previousTriggerText: "@agent fix the parsr",
+    });
+    expect(detectMode(unchanged, { triggerPhrase: phrase })).toBe("noop");
+    const added = makeContext({ ...issue, eventAction: "edited", previousTriggerText: "fix it" });
+    expect(detectMode(added, { triggerPhrase: phrase })).toBe("agent");
+    for (const eventName of ["issue_comment", "pull_request"] as const) {
+      const ctx = makeContext({
+        eventName,
+        eventAction: "edited",
+        triggerText: body,
+        previousTriggerText: body,
+      });
+      expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+    }
+  });
+
+  test("a deleted comment never triggers", () => {
+    const ctx = makeContext({
+      eventName: "issue_comment",
+      eventAction: "deleted",
+      triggerText: body,
+    });
+    expect(detectMode(ctx, { triggerPhrase: phrase })).toBe("noop");
+  });
+});

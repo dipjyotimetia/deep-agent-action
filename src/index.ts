@@ -9,7 +9,7 @@ import { loadRepoConfig } from "./config/repoConfig.js";
 import { parseContext } from "./github/context.js";
 import { detectMode, isReviewRequest, isReviewAndFixRequest } from "./modes/detector.js";
 import { finalizeTriageRun, runTriageCheck, type TriageHandoff } from "./modes/triage.js";
-import { resolveToken } from "./github/auth.js";
+import { resolveToken, resolveTokenLogin } from "./github/auth.js";
 import { buildCiFixInstruction, isForkWorkflowRun, loadCiFailureInfo } from "./github/ciFailure.js";
 import { makeOctokit, githubServerUrl, type Octokit } from "./github/client.js";
 import { forkRunAllowed } from "./github/fork.js";
@@ -22,6 +22,7 @@ import {
   findTrackingComment,
   updateTrackingComment,
   renderTrackingBody,
+  type TrackingAuthor,
   type TrackingState,
 } from "./github/comments.js";
 import { fetchThread, type ThreadInfo } from "./github/thread.js";
@@ -63,9 +64,10 @@ async function resolvePrRefs(octokit: Octokit, ctx: GitHubContext): Promise<void
 async function getOrCreateComment(
   octokit: Octokit,
   ctx: GitHubContext,
+  author: TrackingAuthor,
   body: string,
 ): Promise<number | undefined> {
-  const existing = await findTrackingComment(octokit, ctx);
+  const existing = await findTrackingComment(octokit, ctx, author);
   return upsertComment(octokit, ctx, existing?.id, body);
 }
 
@@ -192,6 +194,10 @@ async function run(): Promise<void> {
     }));
   core.debug(`tokenSource=${tokenResult.source}`);
   const octokit = makeOctokit(tokenResult.token);
+  // Only comments written by this identity can be the sticky tracking comment.
+  const author: TrackingAuthor = {
+    login: tokenResult.login ?? (await resolveTokenLogin(octokit, tokenResult)),
+  };
 
   await resolvePrRefs(octokit, ctx);
 
@@ -202,6 +208,7 @@ async function run(): Promise<void> {
       await refuse(
         octokit,
         ctx,
+        author,
         record,
         "Refusing workflow_run automation for a fork head (untrusted code/logs).",
       );
@@ -226,7 +233,7 @@ async function run(): Promise<void> {
   const fork = forkRunAllowed(ctx, config.forkAllowLabel);
   if (!fork.allowed) {
     core.endGroup();
-    await refuse(octokit, ctx, record, fork.reason);
+    await refuse(octokit, ctx, author, record, fork.reason);
     return;
   }
 
@@ -264,7 +271,7 @@ async function run(): Promise<void> {
     }
     if (!perm.ok) {
       core.endGroup();
-      await refuse(octokit, ctx, record, perm.reason);
+      await refuse(octokit, ctx, author, record, perm.reason);
       return;
     }
   }
@@ -293,7 +300,7 @@ async function run(): Promise<void> {
     // hands off when its own lookup found none), so skip re-fetching it.
     const [, thread] = await Promise.all([
       addEyesReaction(octokit, ctx),
-      triageHandoff ? Promise.resolve<ThreadInfo>({}) : fetchThread(octokit, ctx),
+      triageHandoff ? Promise.resolve<ThreadInfo>({}) : fetchThread(octokit, ctx, author),
     ]);
     priorMemory = parseMemory(thread.trackingComment?.body);
     commentId = await upsertComment(
@@ -427,6 +434,7 @@ async function run(): Promise<void> {
 async function refuse(
   octokit: Octokit,
   ctx: GitHubContext,
+  author: TrackingAuthor,
   record: RunRecord,
   reason: string,
 ): Promise<void> {
@@ -437,6 +445,7 @@ async function refuse(
     await getOrCreateComment(
       octokit,
       ctx,
+      author,
       renderTrackingBody({ status: "refused", error: reason }),
     ).catch(() => {});
   }

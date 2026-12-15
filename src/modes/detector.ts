@@ -20,7 +20,19 @@ export interface DetectModeOptions {
 
 /** PR actions that could carry a mention-triggered instruction. */
 const MENTIONABLE_PR_ACTIONS = new Set(["opened", "reopened", "ready_for_review", "edited"]);
-const MENTIONABLE_ISSUE_ACTIONS = new Set(["opened", "reopened", "edited", "assigned", "labeled"]);
+/** Comment actions that can carry a new instruction; `deleted` never does. */
+const MENTIONABLE_COMMENT_ACTIONS = new Set(["created", "edited"]);
+
+/**
+ * True when the event's text mentions the trigger phrase and, for an edit, the
+ * phrase was not already there. Re-saving a comment or issue that mentioned the
+ * agent must not start another run.
+ */
+export function mentionsTrigger(ctx: GitHubContext, triggerPhrase: string): boolean {
+  if (!checkContainsTrigger(ctx.triggerText, triggerPhrase)) return false;
+  if (ctx.eventAction !== "edited") return true;
+  return !checkContainsTrigger(ctx.previousTriggerText, triggerPhrase);
+}
 
 /** True when the instruction asks for a code review (e.g. "review this PR"). */
 export function isReviewRequest(instruction: string): boolean {
@@ -64,19 +76,32 @@ export function detectMode(ctx: GitHubContext, opts: DetectModeOptions): Mode {
   switch (ctx.eventName) {
     case "issue_comment":
     case "pull_request_review_comment":
-      return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
+      if (!MENTIONABLE_COMMENT_ACTIONS.has(ctx.eventAction ?? "created")) return "noop";
+      return mentionsTrigger(ctx, opts.triggerPhrase) ? "agent" : "noop";
 
     case "issues":
-      if (!MENTIONABLE_ISSUE_ACTIONS.has(ctx.eventAction ?? "")) return "noop";
-      if (opts.autoRunLabel && ctx.eventLabel === opts.autoRunLabel) return "agent";
-      if (opts.autoRunAssignee && ctx.eventAssignee === opts.autoRunAssignee) return "agent";
-      return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
+      switch (ctx.eventAction) {
+        // A label or assignee is a trigger only when it is the configured one;
+        // the issue body mentioning the agent was already acted on when it was written.
+        case "labeled":
+          return opts.autoRunLabel && ctx.eventLabel === opts.autoRunLabel ? "agent" : "noop";
+        case "assigned":
+          return opts.autoRunAssignee && ctx.eventAssignee === opts.autoRunAssignee
+            ? "agent"
+            : "noop";
+        case "opened":
+        case "reopened":
+        case "edited":
+          return mentionsTrigger(ctx, opts.triggerPhrase) ? "agent" : "noop";
+        default:
+          return "noop";
+      }
 
     case "pull_request": {
       const action = ctx.eventAction ?? "";
       if (opts.autoReviewOn?.includes(action)) return "agent";
       if (!MENTIONABLE_PR_ACTIONS.has(action)) return "noop";
-      return checkContainsTrigger(ctx.triggerText, opts.triggerPhrase) ? "agent" : "noop";
+      return mentionsTrigger(ctx, opts.triggerPhrase) ? "agent" : "noop";
     }
 
     case "schedule":

@@ -149,12 +149,43 @@ export function truncateTrackingBody(body: string): string {
 }
 
 /**
- * Find an existing sticky tracking comment on the issue/PR (by hidden marker).
- * Returns its id and body — the body carries the hidden cross-run memory block.
+ * Whose comments count as this action's own. `login` is the identity behind the
+ * run's token (`github-actions[bot]`, `<app-slug>[bot]`, or a PAT's user); when
+ * it is unknown, only a bot-authored comment qualifies.
+ */
+export interface TrackingAuthor {
+  login?: string;
+}
+
+/** The minimal shape of an issue comment that ownership checks read. */
+export interface CommentLike {
+  body?: string | null;
+  user?: { login?: string | null; type?: string | null } | null;
+}
+
+/**
+ * True when a comment is this action's sticky tracking comment: it carries the
+ * marker AND was written by the run's own identity. The marker alone proves
+ * nothing, since anyone who can comment can paste it, along with a forged
+ * memory block that a later `@agent continue` would load as the agent's plan.
+ */
+export function isOwnTrackingComment(comment: CommentLike, author: TrackingAuthor): boolean {
+  if (typeof comment.body !== "string" || !comment.body.includes(MARKER)) return false;
+  const login = comment.user?.login;
+  if (!login) return false;
+  if (author.login) return login.toLowerCase() === author.login.toLowerCase();
+  return comment.user?.type === "Bot";
+}
+
+/**
+ * Find an existing sticky tracking comment on the issue/PR, written by this
+ * action's own identity. Returns its id and body — the body carries the hidden
+ * cross-run memory block.
  */
 export async function findTrackingComment(
   octokit: Octokit,
   ctx: GitHubContext,
+  author: TrackingAuthor,
 ): Promise<{ id: number; body: string } | undefined> {
   if (ctx.entityNumber == null) return undefined;
   try {
@@ -164,7 +195,7 @@ export async function findTrackingComment(
       issue_number: ctx.entityNumber,
       per_page: 100,
     });
-    const found = comments.find((c) => typeof c.body === "string" && c.body.includes(MARKER));
+    const found = comments.find((c) => isOwnTrackingComment(c, author));
     return found ? { id: found.id, body: found.body ?? "" } : undefined;
   } catch {
     return undefined;

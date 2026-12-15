@@ -3,6 +3,8 @@ import {
   currentTriageState,
   DEFAULT_TRIAGE_LABELS,
   filterAllowedLabels,
+  renderClarifyComment,
+  sanitizeClarifyQuestion,
   routeTriage,
   resolveTriageInstruction,
   stateLabelSwap,
@@ -147,5 +149,29 @@ describe("routeTriage", () => {
         actor: "maintainer",
       }),
     ).toEqual({ type: "run", state: "needs_maintainer" });
+  });
+});
+
+describe("clarify comment", () => {
+  test("strips links, URLs, HTML and images, and defuses mentions", () => {
+    const q = sanitizeClarifyQuestion(
+      "Please see [the fix](https://evil.example) at https://evil.example/x and www.evil.example " +
+        "<img src=x> ![p](https://evil.example/p.png) cc @maintainer",
+    );
+    expect(q).not.toMatch(/https?:|www\.|<img|!\[/);
+    expect(q).toContain("the fix");
+    expect(q).toContain("@​maintainer");
+  });
+
+  test("caps length and falls back to a default question", () => {
+    expect(sanitizeClarifyQuestion("x".repeat(2000)).length).toBeLessThanOrEqual(500);
+    expect(sanitizeClarifyQuestion("  ")).toContain("reproduction steps");
+    expect(sanitizeClarifyQuestion(undefined)).toContain("reproduction steps");
+  });
+
+  test("renders a fixed template around the question", () => {
+    const body = renderClarifyComment("Which version?");
+    expect(body).toContain("> Which version?");
+    expect(body).toContain("Automated triage message");
   });
 });

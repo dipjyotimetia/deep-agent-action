@@ -10,6 +10,45 @@ describe("parseEventName", () => {
 });
 
 describe("parseContext", () => {
+  test("rebuilds the text before an edit from the payload's changes", () => {
+    const issueEdit = parseContext(
+      makeRaw({
+        eventName: "issues",
+        payload: {
+          action: "edited",
+          issue: { number: 3, title: "Bug", body: "@agent fix it", labels: [] },
+          changes: { body: { from: "fix it" } },
+        },
+      }),
+    );
+    expect(issueEdit.previousTriggerText).toBe("Bug\n\nfix it");
+
+    const commentEdit = parseContext(
+      makeRaw({
+        payload: {
+          action: "edited",
+          issue: { number: 3, labels: [] },
+          comment: { id: 1, body: "@agent go" },
+          changes: { body: { from: "go" } },
+        },
+      }),
+    );
+    expect(commentEdit.previousTriggerText).toBe("go");
+
+    // No `changes`: treated as unchanged.
+    const bare = parseContext(
+      makeRaw({
+        payload: {
+          action: "edited",
+          issue: { number: 3, labels: [] },
+          comment: { id: 1, body: "@agent go" },
+        },
+      }),
+    );
+    expect(bare.previousTriggerText).toBe("@agent go");
+    expect(parseContext(makeRaw()).previousTriggerText).toBeUndefined();
+  });
+
   test("normalizes an issue_comment event", () => {
     const ctx = parseContext(makeRaw());
     expect(ctx.owner).toBe("acme");

@@ -31,6 +31,12 @@ export function parseEventName(name: string): ParsedEventName {
   return "other";
 }
 
+/** The `changes` object GitHub sends with an `edited` action. */
+interface EditChanges {
+  body?: { from?: string };
+  title?: { from?: string };
+}
+
 /** Minimal shape of the @actions/github context we consume. Kept narrow for testability. */
 export interface RawContext {
   eventName: string;
@@ -68,6 +74,24 @@ export function parseContext(raw: RawContext): GitHubContext {
     triggerText = [pr?.title, pr?.body].filter(Boolean).join("\n\n");
 
   const isPullRequestReviewComment = eventName === "pull_request_review_comment";
+
+  // An edit re-delivers the whole text. Rebuild what it said before, so only an
+  // edit that adds the trigger phrase can start a run. With no `changes` the
+  // text is treated as unchanged.
+  let previousTriggerText: string | undefined;
+  if (eventAction === "edited") {
+    const changes = (payload as { changes?: EditChanges }).changes;
+    if (comment) previousTriggerText = changes?.body?.from ?? comment.body ?? undefined;
+    else if (eventName === "issues" || eventName === "pull_request") {
+      const entity = eventName === "issues" ? issue : pr;
+      previousTriggerText = [
+        changes?.title?.from ?? entity?.title,
+        changes?.body?.from ?? entity?.body,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+  }
 
   const labels: string[] = (issue?.labels ?? pr?.labels ?? [])
     .map((l: Label) => l.name)
@@ -124,6 +148,7 @@ export function parseContext(raw: RawContext): GitHubContext {
     entityNumber: resolvedEntityNumber,
     isPR: resolvedIsPR,
     triggerText,
+    ...(previousTriggerText !== undefined ? { previousTriggerText } : {}),
     commentId: comment?.id,
     isPullRequestReviewComment,
     // Optional-chain throughout so a malformed payload degrades instead of

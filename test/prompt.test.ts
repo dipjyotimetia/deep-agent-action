@@ -105,7 +105,7 @@ describe("end-to-end: restura#442 regression", () => {
 
   test("the final prompt contains the real bug report, not just the bare mention", async () => {
     const ctx = makeContext({ entityNumber: 442, commentId: 1003, isPR: false });
-    const thread = await fetchThread(fakeOctokit() as any, ctx);
+    const thread = await fetchThread(fakeOctokit() as any, ctx, { login: "github-actions[bot]" });
 
     const prompt = buildUserMessage("how to address this issue", ctx, undefined, thread.context);
 

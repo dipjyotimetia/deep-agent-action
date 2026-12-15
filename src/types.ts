@@ -37,6 +37,11 @@ export interface GitHubContext {
   isPR: boolean;
   /** The comment / issue / PR body text that may contain the trigger phrase. */
   triggerText?: string;
+  /**
+   * For an `edited` event, the trigger text before the edit (from the payload's
+   * `changes`). Lets an edit trigger only when it adds the trigger phrase.
+   */
+  previousTriggerText?: string;
   /** The id of the comment that triggered the run, when applicable. */
   commentId?: number;
   /** True when this is a PR review comment (uses the pulls review-comment API). */

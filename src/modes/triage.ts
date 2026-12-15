@@ -411,17 +411,47 @@ export async function runTriageCheck(params: {
       return undefined;
     case "clarify":
       await transitionState(octokit, ctx, config.triageLabels, "needs_reproduction");
-      await postTriageComment(
-        octokit,
-        ctx,
-        decision.comment || "Could you add reproduction steps and the expected behavior?",
-      );
+      await postTriageComment(octokit, ctx, renderClarifyComment(decision.comment));
       return undefined;
     case "none":
       if (route.type === "classify")
         await transitionState(octokit, ctx, config.triageLabels, "skipped");
       return undefined;
   }
+}
+
+const DEFAULT_CLARIFY_QUESTION = "Could you add reproduction steps and the expected behavior?";
+const MAX_CLARIFY_CHARS = 500;
+
+/**
+ * Pure: make a model-written clarifying question safe to post. The model read
+ * an outsider's issue, so its text may carry injected links, mentions or markup:
+ * links are reduced to their text, URLs and HTML are dropped, mentions can't
+ * notify, and the length is capped.
+ */
+export function sanitizeClarifyQuestion(raw: string | undefined): string {
+  let text = (raw ?? "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "") // images
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // markdown links -> text
+    .replace(/<[^>]*>/g, "") // HTML tags and comments
+    .replace(/\b(?:https?|ftp):\/\/\S+/gi, "")
+    .replace(/\bwww\.\S+/gi, "")
+    .replace(/@(?=[A-Za-z0-9])/g, "@\u200b") // no notifications
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length > MAX_CLARIFY_CHARS) text = `${text.slice(0, MAX_CLARIFY_CHARS - 1)}…`;
+  return text || DEFAULT_CLARIFY_QUESTION;
+}
+
+/** Pure: the fixed-template clarification comment posted to an issue. */
+export function renderClarifyComment(question: string | undefined): string {
+  return [
+    "Thanks for the report. Before this can be worked on, more detail is needed:",
+    "",
+    `> ${sanitizeClarifyQuestion(question)}`,
+    "",
+    "_Automated triage message._",
+  ].join("\n");
 }
 
 /** Pure: which of the decision's proposed labels are within the configured allow-list. */
