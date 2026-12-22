@@ -8,7 +8,7 @@ describe("OpenWiki automation", () => {
   test("refreshes OpenWiki weekly through a reviewed App-authored pull request", () => {
     const workflow = readFileSync(join(root, ".github/workflows/openwiki-update.yml"), "utf8");
     expect(workflow).toContain('cron: "0 8 * * 1"');
-    expect(workflow).toContain("openwiki@0.4.3");
+    expect(workflow).toContain("openwiki@0.11.0");
     expect(workflow).toContain('OPENWIKI_TELEMETRY_DISABLED: "1"');
     expect(workflow).toContain("OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}");
     expect(workflow).toContain("permission-pull-requests: write");
