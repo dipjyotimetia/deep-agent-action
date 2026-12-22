@@ -62,6 +62,7 @@ src/
   config/repoConfig.ts     # Optional .github/deep-agent.yml loader
   outputs.ts               # Action outputs, job summary, audit artifact
   types.ts                 # Shared types
+  errors.ts                # Message text from anything thrown
   agent/
     model.ts               # Multi-provider model factory  ← add providers here
     createAgent.ts         # Assemble the Deep Agent (memory/skills + policy + guardrails + tools)

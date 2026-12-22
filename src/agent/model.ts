@@ -110,7 +110,7 @@ export function createModel(params: CreateModelParams): BaseChatModel {
       });
     default: {
       const unreachable: never = provider;
-      throw new Error(`Unsupported model provider "${unreachable}".`);
+      throw new Error(`Unsupported model provider "${String(unreachable)}".`);
     }
   }
 }

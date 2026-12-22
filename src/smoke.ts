@@ -8,7 +8,7 @@ import { buildAgent } from "./agent/createAgent.js";
  * composite action does, to catch provider packages that fail to load or
  * construct: the bug class that source-run unit tests cannot see.
  */
-export async function smokeCheck(): Promise<void> {
+export function smokeCheck(): void {
   // Providers configured entirely through their standard environment.
   process.env.AZURE_OPENAI_API_INSTANCE_NAME ??= "smoke";
   process.env.AZURE_OPENAI_API_DEPLOYMENT_NAME ??= "smoke";

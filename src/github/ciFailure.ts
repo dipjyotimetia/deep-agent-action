@@ -2,6 +2,7 @@ import * as core from "@actions/core";
 import type { WorkflowRun } from "@octokit/webhooks-types";
 import type { Octokit } from "./client.js";
 import type { GitHubContext } from "../types.js";
+import { errorMessage } from "../errors.js";
 
 /** Normalized view of a failed `workflow_run` the agent may try to fix. */
 export interface CiFailureInfo {
@@ -108,9 +109,7 @@ export async function loadCiFailureInfo(
         const text = typeof log.data === "string" ? log.data : String(log.data);
         body = tailText(text, Math.min(8_000, remaining));
       } catch (err) {
-        core.warning(
-          `Could not download logs for job ${job.name}: ${err instanceof Error ? err.message : err}`,
-        );
+        core.warning(`Could not download logs for job ${job.name}: ${errorMessage(err)}`);
       }
       const chunk = [`### Job: ${job.name} (${job.conclusion})`, "```", body, "```"].join("\n");
       chunks.push(chunk);
@@ -118,9 +117,7 @@ export async function loadCiFailureInfo(
     }
     info.logExcerpt = chunks.join("\n\n");
   } catch (err) {
-    core.warning(
-      `Could not list jobs for workflow run ${run.id}: ${err instanceof Error ? err.message : err}`,
-    );
+    core.warning(`Could not list jobs for workflow run ${run.id}: ${errorMessage(err)}`);
   }
 
   return info;

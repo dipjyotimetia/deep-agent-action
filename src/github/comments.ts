@@ -83,7 +83,7 @@ export function renderTrackingBody(state: TrackingState): string {
       break;
   }
 
-  if (state.todos && state.todos.length) {
+  if (state.todos?.length) {
     lines.push("", "**Plan**");
     for (const t of state.todos) lines.push(`${checkbox(t.status)} ${t.content}`);
   }
@@ -131,7 +131,7 @@ export function renderTrackingBody(state: TrackingState): string {
   if (state.runUrl) lines.push("", `[View run](${state.runUrl})`);
 
   // Hidden, machine-only block: per-thread memory for the next run to read.
-  if (state.memory && state.memory.length) lines.push("", renderMemoryBlock(state.memory));
+  if (state.memory?.length) lines.push("", renderMemoryBlock(state.memory));
 
   return lines.join("\n");
 }

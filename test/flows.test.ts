@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AIMessage } from "@langchain/core/messages";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { runImplement } from "../src/flows/implement.js";
 import { reviewFromResult, runReview } from "../src/flows/review.js";
 import {
@@ -63,7 +62,7 @@ function params(overrides: Partial<FlowParams> = {}): FlowParams {
     rootDir: repo(),
     token: "test-token",
     tokenSource: "github_token",
-    model: new ScriptedModel([]) as BaseChatModel,
+    model: new ScriptedModel([]),
     modelFor: () => new ScriptedModel([]),
     instruction: "do it",
     repoConfig: {},
@@ -105,7 +104,7 @@ describe("streamIntoRecord", () => {
       } as unknown as FlowParams["octokit"],
     });
     const agent = {
-      stream: async function* () {
+      async *stream() {
         yield {
           todos: [{ content: "work", status: "in_progress" }],
           messages: [
@@ -126,7 +125,7 @@ describe("streamIntoRecord", () => {
   test("records cost even when no budget is configured", async () => {
     const p = params();
     const agent = {
-      stream: async function* (_input: unknown, options: any) {
+      async *stream(_input: unknown, options: any) {
         options.callbacks[0].handleLLMEnd({
           generations: [
             [
@@ -377,7 +376,7 @@ describe("runReview", () => {
           }),
         },
       },
-      paginate: async (fn: any, params: unknown) => (await fn(params)).data,
+      paginate: async (fn: any, args: unknown) => (await fn(args)).data,
     };
     return { octokit, reviews };
   }

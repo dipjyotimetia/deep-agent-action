@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   currentTriageState,
-  DEFAULT_TRIAGE_LABELS,
   filterAllowedLabels,
   finalizeTriageRun,
   runTriageCheck,
@@ -11,6 +10,7 @@ import {
   resolveTriageInstruction,
   stateLabelSwap,
 } from "../src/modes/triage.js";
+import { DEFAULT_TRIAGE_LABELS } from "../src/modes/triageLabels.js";
 import type { Config } from "../src/types.js";
 import { makeContext } from "./mockContext.js";
 

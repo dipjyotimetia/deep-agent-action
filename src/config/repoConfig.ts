@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import * as core from "@actions/core";
 import { z } from "zod";
+import { errorMessage } from "../errors.js";
 
 /** Repository-owned guidance appended to the action-owned system prompt. */
 export interface RepoConfig {
@@ -41,7 +42,7 @@ export function loadRepoConfig(rootDir: string): RepoConfig {
     try {
       return normalizeRepoConfig(parseYaml(readFileSync(path, "utf8")));
     } catch (err) {
-      core.warning(`Ignoring ${rel}: ${err instanceof Error ? err.message : String(err)}`);
+      core.warning(`Ignoring ${rel}: ${errorMessage(err)}`);
       return {};
     }
   }

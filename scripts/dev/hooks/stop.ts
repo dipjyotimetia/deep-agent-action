@@ -41,13 +41,13 @@ const roundsPath = gitStatePath("deep-agent-stop-rounds.json");
 const resetRounds = () =>
   writeFileSync(roundsPath, JSON.stringify({ sessionId: payload.session_id, failed: 0 }));
 
-const stamp = readJson<Stamp>(gitStatePath("deep-agent-verify.json"));
+const stamp = readJson(gitStatePath("deep-agent-verify.json")) as Stamp | undefined;
 if (isFresh(stamp, fingerprint(), "quick")) {
   resetRounds();
   process.exit(0);
 }
 
-const saved = readJson<Rounds>(roundsPath);
+const saved = readJson(roundsPath) as Rounds | undefined;
 const rounds: Rounds =
   saved && saved.sessionId === payload.session_id
     ? saved

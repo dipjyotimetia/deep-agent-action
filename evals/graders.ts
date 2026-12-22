@@ -18,11 +18,14 @@ const read = (ctx: GradeContext, path: string): string | undefined => {
 const glob = (pattern: string) => new Bun.Glob(pattern);
 
 /** A command run in the workspace (no shell) exits 0. */
-export function commandPasses(cmd: string[], name = `\`${cmd.join(" ")}\` passes`): Grader {
+export function commandPasses(
+  cmd: [string, ...string[]],
+  name = `\`${cmd.join(" ")}\` passes`,
+): Grader {
   return {
     name,
     check(ctx) {
-      const run = spawnSync(cmd[0]!, cmd.slice(1), {
+      const run = spawnSync(cmd[0], cmd.slice(1), {
         cwd: ctx.root,
         encoding: "utf8",
         timeout: 60_000,

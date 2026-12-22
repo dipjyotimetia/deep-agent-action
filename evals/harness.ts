@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { buildAgent } from "../src/agent/createAgent.js";
+import { buildAgent, SHELL_MAX_OUTPUT_BYTES } from "../src/agent/createAgent.js";
 import { buildShellEnv } from "../src/agent/env.js";
 import {
   buildReviewSystemPrompt,
@@ -13,7 +13,6 @@ import {
 } from "../src/agent/prompt.js";
 import { LocalShellRunner } from "../src/agent/shellExec.js";
 import { runAgentStream, type BudgetOptions, type StreamResult } from "../src/agent/stream.js";
-import { SHELL_MAX_OUTPUT_BYTES } from "../src/agent/createAgent.js";
 import { DEFAULT_ALLOWED_COMMANDS, DEFAULT_DENIED_COMMANDS } from "../src/config.js";
 import { parseFindings, type ReviewResult } from "../src/github/review.js";
 import type { GitHubContext, ToolCallRecord } from "../src/types.js";
@@ -153,7 +152,7 @@ export function workspaceDiff(
     patch.length > MAX_DIFF_CHARS
       ? `${patch.slice(0, MAX_DIFF_CHARS)}\n… diff truncated (${patch.length} chars)\n`
       : patch;
-  return { files: files.sort(), lines, patch: capped };
+  return { files: files.toSorted(), lines, patch: capped };
 }
 
 /** Run one case with the given model and grade it. Never throws for agent failures. */

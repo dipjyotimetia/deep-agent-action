@@ -112,7 +112,7 @@ export class BudgetMeter extends BaseCallbackHandler {
     return roundUsd(this.spentUsd);
   }
 
-  handleChatModelStart(
+  override handleChatModelStart(
     _llm: Serialized,
     _messages: BaseMessage[][],
     runId: string,
@@ -125,7 +125,7 @@ export class BudgetMeter extends BaseCallbackHandler {
     if (typeof name === "string" && name) this.modelByRun.set(runId, name);
   }
 
-  handleLLMEnd(output: LLMResult, runId?: string): void {
+  override handleLLMEnd(output: LLMResult, runId?: string): void {
     const usage = usageFromLLMResult(output);
     this.total.input += usage.input;
     this.total.output += usage.output;

@@ -7,6 +7,7 @@ import type { GitHubContext } from "../types.js";
 import { isOwnAuthor, type TrackingAuthor } from "./comments.js";
 import type { MemoryTurn } from "./memory.js";
 import { truncateBody } from "./text.js";
+import { errorMessage } from "../errors.js";
 
 const SEVERITIES = ["critical", "warning", "info"] as const;
 export type FindingSeverity = (typeof SEVERITIES)[number];
@@ -48,10 +49,10 @@ const FindingSchema = z.unknown().transform((f): ReviewFinding => {
   const line = Number(r.line ?? 0);
   const start = Number(r.start_line ?? r.startLine ?? 0);
   return {
-    path: String(r.path ?? ""),
+    path: typeof r.path === "string" ? r.path : "",
     line,
     ...(Number.isInteger(start) && start > 0 && start < line ? { startLine: start } : {}),
-    body: String(r.body ?? ""),
+    body: typeof r.body === "string" ? r.body : "",
     severity: normalizeSeverity(r.severity),
     suggestion: typeof r.suggestion === "string" && r.suggestion.trim() ? r.suggestion : undefined,
   };
@@ -215,7 +216,7 @@ export function applyReviewSuggestions(
     let text = readFileSync(abs, "utf8");
     const originalLineCount = text.split("\n").length;
     let changed = false;
-    for (const f of [...fileFindings].sort((a, b) => b.line - a.line)) {
+    for (const f of fileFindings.toSorted((a, b) => b.line - a.line)) {
       if (f.line > originalLineCount) {
         unhandled.push(f);
         continue;
@@ -308,7 +309,7 @@ export function partitionCommentable(
     const ok = byPath.get(f.path);
     const first = f.startLine ?? f.line;
     let covered = ok != null;
-    for (let n = first; covered && n <= f.line; n++) covered = ok!.has(n);
+    for (let n = first; covered && n <= f.line; n++) covered = ok?.has(n) ?? false;
     (covered ? inline : folded).push(f);
   }
   return { inline, folded };
@@ -365,7 +366,7 @@ export async function postReview(
     });
   } catch (err) {
     core.warning(
-      `Inline review comments rejected; posting a summary instead: ${err instanceof Error ? err.message : err}`,
+      `Inline review comments rejected; posting a summary instead: ${errorMessage(err)}`,
     );
     await octokit.rest.pulls.createReview({
       ...base,
@@ -432,9 +433,8 @@ export async function fetchOwnReviewComments(
       per_page: 100,
     });
     return comments
-      .filter((c) => c.line != null)
       .filter((c) => isOwnAuthor(c.user, author))
-      .map((c) => ({ path: c.path, line: c.line! }));
+      .flatMap((c) => (c.line == null ? [] : [{ path: c.path, line: c.line }]));
   } catch {
     return [];
   }

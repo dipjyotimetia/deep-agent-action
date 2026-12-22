@@ -18,7 +18,7 @@ interface Price {
  * toward stopping early rather than overspending.
  */
 export const PRICES_AS_OF = "2026-12";
-const PRICES: ReadonlyArray<Price> = [
+const PRICES: readonly Price[] = [
   // Opus 4 and 4.1 (and Claude 3 Opus) kept the original Opus price; later Opus is cheaper.
   {
     match: /claude-3-opus|claude-opus-4(?:-1)?(?:-\d{8})?(?:-v\d+(?::\d+)?)?$/i,

@@ -6,7 +6,7 @@ import { runAgentStream, type StreamActivity } from "../src/agent/stream.js";
 /** A fake agent whose stream yields the given "values"-mode state chunks. */
 function fakeAgent(chunks: unknown[]) {
   return {
-    stream: async function* () {
+    async *stream() {
       for (const chunk of chunks) yield chunk;
     },
   };
@@ -135,7 +135,7 @@ describe("runAgentStream", () => {
     // The fake stream drives the injected meter past the cap, then throws — as a
     // real cancelled LangGraph run would.
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         const meter = config.callbacks[0];
         yield {
           todos: [{ content: "work", status: "in_progress" }],
@@ -152,7 +152,7 @@ describe("runAgentStream", () => {
 
   test("budget: under the cap, completes normally with the meter's tokens", async () => {
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         const meter = config.callbacks[0];
         meter.handleLLMEnd(llmEnd(50, 10));
         yield { messages: [new AIMessage("done")] };
@@ -166,7 +166,7 @@ describe("runAgentStream", () => {
 
   test("no budget: a real error still propagates (catch only swallows budget aborts)", async () => {
     const agent = {
-      stream: async function* () {
+      async *stream() {
         yield { messages: [] };
         throw new Error("boom");
       },
@@ -179,7 +179,7 @@ describe("runAgentStream", () => {
     // real cancelled LangGraph run would. No budget is configured, so the
     // catch must key on the timeout, not the meter.
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         yield { messages: [new AIMessage("partial")] };
         await new Promise<void>((resolve) => {
           if (config.signal.aborted) return resolve();
@@ -200,7 +200,7 @@ describe("runAgentStream", () => {
     expect(result.summary).toBe("done");
 
     const failing = {
-      stream: async function* () {
+      async *stream() {
         yield { messages: [] };
         throw new Error("boom");
       },
@@ -237,7 +237,7 @@ describe("runAgentStream", () => {
         tool_calls: [{ name: "read_file", args: { path: "/src/index.ts" }, id }],
       });
     const agent = {
-      stream: async function* () {
+      async *stream() {
         try {
           yield {
             todos: [{ content: "inspect", status: "in_progress" }],
@@ -327,7 +327,7 @@ describe("runAgentStream", () => {
 
   test("meters usage and cost with no budget configured", async () => {
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         config.callbacks[0].handleLLMEnd(llmEnd(1_000_000, 0));
         yield { messages: [new AIMessage("done")] };
       },
@@ -373,7 +373,7 @@ describe("runAgentStream", () => {
 
   test("turns a recursion-ceiling error into a recoverable stalled stop", async () => {
     const agent = {
-      stream: async function* () {
+      async *stream() {
         yield {
           todos: [{ content: "partial work", status: "in_progress" }],
           messages: [new AIMessage("Still working")],
@@ -391,7 +391,7 @@ describe("runAgentStream", () => {
   test("recursionLimit: passed through to the stream config", async () => {
     const seen: number[] = [];
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         seen.push(config.recursionLimit);
         yield { messages: [] };
       },
@@ -406,7 +406,7 @@ describe("runAgentStream cancellation", () => {
   test("a cancelled workflow stops the run cleanly with stopped='cancelled'", async () => {
     const cancel = new AbortController();
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         yield { messages: [new AIMessage("partial")] };
         cancel.abort();
         await new Promise<void>((resolve) => {
@@ -430,7 +430,7 @@ describe("runAgentStream cancellation", () => {
     cancel.abort();
     let sawAborted = false;
     const agent = {
-      stream: async function* (_input: unknown, config: any) {
+      async *stream(_input: unknown, config: any) {
         sawAborted = config.signal.aborted;
         if (sawAborted) throw new Error("Aborted");
         yield { messages: [new AIMessage("unreachable")] };

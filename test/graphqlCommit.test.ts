@@ -79,7 +79,7 @@ describe("ensureRefExists", () => {
       rest: {
         git: {
           getRef: async () => {
-            throw { status: 404 };
+            throw Object.assign(new Error("Not Found"), { status: 404 });
           },
           createRef: async (args: unknown) => {
             createdWith = args;
@@ -98,7 +98,12 @@ describe("ensureRefExists", () => {
 
   test("rethrows non-404 errors from the existence check", async () => {
     const octokit = {
-      rest: { git: { getRef: async () => Promise.reject({ status: 500 }) } },
+      rest: {
+        git: {
+          getRef: async () =>
+            Promise.reject(Object.assign(new Error("Server Error"), { status: 500 })),
+        },
+      },
     } as any;
     await expect(ensureRefExists(octokit, params)).rejects.toBeDefined();
   });

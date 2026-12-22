@@ -8,6 +8,7 @@ import { makeOctokit } from "../github/client.js";
 import { checkActorIsHuman } from "../github/validation/actor.js";
 import { checkActorPermission } from "../github/validation/permissions.js";
 import { normalizeModel, resolveProviderApiKey } from "../config.js";
+import { DEFAULT_TRIAGE_LABELS, type TriageLabels } from "./triageLabels.js";
 import { createModel, requireProviderId } from "../agent/model.js";
 
 /** Lifecycle states use labels as durable, visible GitHub state. */
@@ -23,33 +24,6 @@ export const TRIAGE_STATES = [
   "failed",
 ] as const;
 export type TriageState = (typeof TRIAGE_STATES)[number];
-
-export interface TriageLabels {
-  needsTriage: string;
-  needsReproduction: string;
-  unableToReproduce: string;
-  unableToFix: string;
-  needsMaintainer: string;
-  fixProposed: string;
-  notActionable: string;
-  skipped: string;
-  failed: string;
-  /** A maintainer-applied trigger, not an authoritative lifecycle state. */
-  run: string;
-}
-
-export const DEFAULT_TRIAGE_LABELS: TriageLabels = {
-  needsTriage: "triage: needs triage",
-  needsReproduction: "triage: needs reproduction",
-  unableToReproduce: "triage: unable to reproduce",
-  unableToFix: "triage: unable to fix",
-  needsMaintainer: "triage: needs maintainer",
-  fixProposed: "triage: fix proposed",
-  notActionable: "triage: not actionable",
-  skipped: "triage: skipped",
-  failed: "triage: failed",
-  run: "triage: run",
-};
 
 const STATE_LABEL_KEYS: Record<TriageState, keyof TriageLabels> = {
   needs_triage: "needsTriage",
@@ -246,7 +220,10 @@ async function transitionState(
     } catch (error) {
       const status = (error as { status?: unknown }).status;
       if (status === 422) {
-        throw new Error(`Configured triage label "${swap.add}" does not exist in this repository.`);
+        throw new Error(
+          `Configured triage label "${swap.add}" does not exist in this repository.`,
+          { cause: error },
+        );
       }
       throw error;
     }
@@ -286,11 +263,8 @@ export async function finalizeTriageRun(params: {
   filesChanged: string[];
   failed?: boolean;
 }): Promise<void> {
-  const next: TriageState = params.failed
-    ? "failed"
-    : params.filesChanged.length
-      ? "fix_proposed"
-      : "unable_to_fix";
+  let next: TriageState = params.filesChanged.length ? "fix_proposed" : "unable_to_fix";
+  if (params.failed) next = "failed";
   await transitionState(params.octokit, params.ctx, params.config.triageLabels, next);
   if (params.failed && params.ctx.entityNumber != null) {
     await params.octokit.rest.issues.createComment({

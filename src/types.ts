@@ -2,6 +2,14 @@
  * Shared types for the Deep Agent Action control plane.
  */
 
+import type { TaskPreset } from "./modes/tasks.js";
+import type { TriageLabels } from "./modes/triageLabels.js";
+import type { FilesystemPermission, HarnessProfile } from "deepagents";
+import type { DeepAgentSubagentConfig } from "./agent/subagents.js";
+import type { Todo } from "langchain";
+import type { ReviewFinding } from "./github/review.js";
+import type { StreamActivity } from "./agent/stream.js";
+
 /** GitHub events this action understands. */
 export type SupportedEventName =
   | "issue_comment"
@@ -115,7 +123,7 @@ export interface ConfigBase {
    * Ready-made task preset (`fix-ci`, `changelog`, `docs`, `maintenance`,
    * `security-audit`). Supplies a default instruction and system-prompt suffix.
    */
-  task?: import("./modes/tasks.js").TaskPreset;
+  task?: TaskPreset;
   /**
    * Opt-in bare `pull_request` actions that auto-trigger review mode without a
    * mention (e.g. `opened,synchronize,ready_for_review`). Empty = mention-only.
@@ -167,7 +175,7 @@ export interface ConfigBase {
   /** Model used for the triage classification call; defaults to `model`. */
   triageModel?: string;
   /** Named, visible GitHub labels that encode the opt-in triage lifecycle. */
-  triageLabels: import("./modes/triage.js").TriageLabels;
+  triageLabels: TriageLabels;
   /** Extra bot logins whose comments must never wake a waiting triage state. */
   triageBotLogins: string[];
   /** Automatic triage failures permitted before retries require manual intervention. */
@@ -177,11 +185,11 @@ export interface ConfigBase {
   /** When true, MCP servers that fail to load are skipped instead of failing the run. */
   mcpOptional: boolean;
   /** Optional validated deepagents harness profile. */
-  harnessProfile?: import("deepagents").HarnessProfile;
+  harnessProfile?: HarnessProfile;
   /** Optional validated deepagents filesystem permission rules. */
-  filesystemPermissions?: import("deepagents").FilesystemPermission[];
+  filesystemPermissions?: FilesystemPermission[];
   /** Optional validated synchronous specialist-subagent declarations. */
-  subagents?: import("./agent/subagents.js").DeepAgentSubagentConfig[];
+  subagents?: DeepAgentSubagentConfig[];
   /** Immutable protected paths plus workflow-owner extensions that can never be published. */
   protectedPaths: string[];
   shellTimeoutSeconds: number;
@@ -233,7 +241,7 @@ export interface RunRecord {
   mode: Mode;
   model: string;
   instruction?: string;
-  plan: import("langchain").Todo[];
+  plan: Todo[];
   toolCalls: ToolCallRecord[];
   filesChanged: string[];
   prUrl?: string;
@@ -244,7 +252,7 @@ export interface RunRecord {
   /** Ready-made task id when a preset drove the run. */
   task?: string;
   /** Review findings when mode is review (also exposed as findings_json). */
-  findings?: import("./github/review.js").ReviewFinding[];
+  findings?: ReviewFinding[];
   error?: string;
   tokens?: TokenUsage;
   costUsd?: number;
@@ -255,5 +263,5 @@ export interface RunRecord {
   /** Safe detail for a stalled stop; never contains raw tool arguments. */
   stopDetail?: string;
   /** Deduplicated tool/subagent activity observed during the run. */
-  activities?: import("./agent/stream.js").StreamActivity[];
+  activities?: StreamActivity[];
 }

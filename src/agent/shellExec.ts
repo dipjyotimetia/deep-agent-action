@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ExecuteResponse } from "deepagents";
+import { errorMessage } from "../errors.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -53,7 +54,8 @@ class OutputBuffer {
     }
     const text = chunk.toString();
     if (text.length > room) this.truncated = true;
-    this[stream] += text.slice(0, room);
+    if (stream === "stdout") this.stdout += text.slice(0, room);
+    else this.stderr += text.slice(0, room);
   }
 
   toResponse(exitCode: number): ExecuteResponse {
@@ -184,14 +186,14 @@ export class LocalShellRunner implements ShellRunner {
     this.closed = true;
     const groups = [...this.groups];
     for (const pgid of groups) signalGroup(pgid, "SIGTERM");
-    if (groups.some(groupAlive)) await delay(TERMINATE_GRACE_MS);
+    if (groups.some(groupAlive)) await Bun.sleep(TERMINATE_GRACE_MS);
     for (const pgid of groups) signalGroup(pgid, "SIGKILL");
     this.groups.clear();
     for (const child of this.running.keys()) {
       child.kill("SIGKILL");
       releasePipes(child);
     }
-    await Promise.allSettled([...this.running.values()]);
+    await Promise.allSettled(this.running.values());
   }
 }
 
@@ -210,10 +212,6 @@ function groupAlive(pgid: number): boolean {
   } catch {
     return false;
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export interface DockerSandboxOptions {
@@ -266,17 +264,22 @@ export function dockerClientEnv(source: NodeJS.ProcessEnv = process.env): Record
   return env;
 }
 
+/** Run a Docker client command that only needs to succeed. */
+async function docker(args: string[]): Promise<void> {
+  await execFileAsync("docker", args, { env: dockerClientEnv() });
+}
+
 /**
  * Check Docker and the image before any model call, pulling the image if needed,
  * so a missing prerequisite fails clearly instead of as a slow first command.
  */
 export async function prepareDockerImage(image: string): Promise<void> {
-  const docker = (args: string[]) => execFileAsync("docker", args, { env: dockerClientEnv() });
   try {
     await docker(["version", "--format", "{{.Server.Version}}"]);
   } catch (err) {
     throw new Error(
       `shell_sandbox is "docker" but the Docker daemon is unavailable: ${errorMessage(err)}`,
+      { cause: err },
     );
   }
   try {
@@ -285,7 +288,9 @@ export async function prepareDockerImage(image: string): Promise<void> {
     try {
       await docker(["pull", image]);
     } catch (err) {
-      throw new Error(`Could not pull shell_sandbox_image "${image}": ${errorMessage(err)}`);
+      throw new Error(`Could not pull shell_sandbox_image "${image}": ${errorMessage(err)}`, {
+        cause: err,
+      });
     }
   }
 }
@@ -493,8 +498,4 @@ function isDirectory(path: string): boolean {
   } catch {
     return false;
   }
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

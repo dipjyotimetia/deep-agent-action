@@ -67,7 +67,7 @@ function parseCommand(command: string): ParsedCommand {
   };
 
   for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
+    const ch = command.charAt(i);
     const next = command[i + 1];
 
     if (quote === "'") {
@@ -151,7 +151,7 @@ function parseCommand(command: string): ParsedCommand {
 /** Index of the executable word, skipping leading VAR=value assignments. */
 function commandIndex(words: string[]): number {
   let i = 0;
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!)) i++;
+  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] ?? "")) i++;
   return i;
 }
 
@@ -171,29 +171,35 @@ function namesProc(word: string): boolean {
   );
 }
 
+/** A shell glob as an anchored regex. Throws on an unparseable bracket expression. */
+function globToRegex(glob: string): RegExp {
+  return new RegExp(
+    `^${glob
+      .replace(/[.+^$(){}|\\]/g, "\\$&")
+      .replace(/\*/g, ".*")
+      .replace(/\?/g, ".")}$`,
+  );
+}
+
+/** Whether one path segment, as a glob, could match `name`. */
+function segmentMatches(segment: string, name: string): boolean {
+  // Like the shell, a wildcard can't match a leading dot.
+  if (name.startsWith(".") && !segment.startsWith(".")) return false;
+  try {
+    return globToRegex(segment).test(name);
+  } catch {
+    return true; // An unparseable bracket expression: assume the worst.
+  }
+}
+
 /** Whether an unquoted glob could expand to `.git` or a `/proc` path. */
 function globReachesDeniedPath(word: string): boolean {
   const segments = word.split("/");
-  const toRegex = (glob: string) =>
-    new RegExp(
-      `^${glob
-        .replace(/[.+^$(){}|\\]/g, "\\$&")
-        .replace(/\*/g, ".*")
-        .replace(/\?/g, ".")}$`,
-    );
-  const matches = (segment: string, name: string) => {
-    // Like the shell, a wildcard can't match a leading dot.
-    if (name.startsWith(".") && !segment.startsWith(".")) return false;
-    try {
-      return toRegex(segment).test(name);
-    } catch {
-      return true; // An unparseable bracket expression: assume the worst.
-    }
-  };
-  if (segments.some((segment) => /[*?[]/.test(segment) && matches(segment, ".git"))) return true;
+  if (segments.some((segment) => /[*?[]/.test(segment) && segmentMatches(segment, ".git")))
+    return true;
   const absolute = word.startsWith("/") || word.startsWith("..") ? posix.normalize(word) : "";
   const first = absolute.split("/").find((segment) => segment && segment !== "..");
-  return first !== undefined && /[*?[]/.test(first) && matches(first, "proc");
+  return first !== undefined && /[*?[]/.test(first) && segmentMatches(first, "proc");
 }
 
 function deniedPathReason(word: string, isGlob: boolean): string | undefined {
@@ -234,7 +240,7 @@ const DENIED_GIT_SUBCOMMANDS = new Set([
 
 function evaluateGit(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
+    const arg = args[i] ?? "";
     if (DENIED_GIT_OPTIONS.test(arg)) {
       return `\`git ${arg.split("=")[0]}\` is reserved for the control plane.`;
     }
@@ -259,7 +265,7 @@ function evaluateFind(
   denySet: Set<string>,
 ): string | undefined {
   for (let i = 0; i < args.length; i++) {
-    if (!/^-(exec|execdir|ok|okdir)$/.test(args[i]!)) continue;
+    if (!/^-(exec|execdir|ok|okdir)$/.test(args[i] ?? "")) continue;
     const target = basename(args[i + 1] ?? "");
     if (denySet.has(target) || !allowSet.has(target)) {
       return `\`find ${args[i]}\` may only run allow-listed commands; \`${target}\` is not allowed.`;
@@ -329,12 +335,9 @@ export function evaluateCommand(
       };
     }
     const args = words.slice(index + 1);
-    const refusal =
-      base === "git"
-        ? evaluateGit(args)
-        : base === "find"
-          ? evaluateFind(args, allowSet, denySet)
-          : undefined;
+    let refusal: string | undefined;
+    if (base === "git") refusal = evaluateGit(args);
+    else if (base === "find") refusal = evaluateFind(args, allowSet, denySet);
     if (refusal) return { allowed: false, reason: refusal };
   }
 

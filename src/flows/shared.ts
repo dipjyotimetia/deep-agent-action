@@ -38,6 +38,7 @@ import {
 import { assertPublishableChanges } from "../github/protectedPaths.js";
 import { withTaskSystemPrompt } from "../modes/tasks.js";
 import type { Config, GitHubContext, RunRecord } from "../types.js";
+import { errorMessage } from "../errors.js";
 
 type Model = Parameters<typeof buildAgent>[0]["model"];
 
@@ -189,9 +190,7 @@ async function mirror(p: FlowParams, state: TrackingState): Promise<void> {
   try {
     await updateTrackingComment(p.octokit, p.ctx, p.commentId, p.renderBody(state));
   } catch (err) {
-    core.warning(
-      `Could not update the tracking comment: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    core.warning(`Could not update the tracking comment: ${errorMessage(err)}`);
   }
 }
 

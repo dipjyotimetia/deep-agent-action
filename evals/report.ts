@@ -105,7 +105,7 @@ export function renderMarkdown(s: EvalSummary): string {
     "| Tag | Pass rate |",
     "| --- | --- |",
     ...Object.entries(s.byTag)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .toSorted(([a], [b]) => a.localeCompare(b))
       .map(
         ([tag, t]) => `| ${tag} | ${t.passes}/${t.runs} (${pct(t.runs ? t.passes / t.runs : 0)}) |`,
       ),

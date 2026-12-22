@@ -7,6 +7,7 @@ import { z } from "zod";
 import { MultiServerMCPClient } from "@langchain/mcp-adapters";
 import type { DynamicStructuredTool } from "@langchain/core/tools";
 import { buildDockerMcpArgs, dockerClientEnv, killContainer } from "./shellExec.js";
+import { errorMessage } from "../errors.js";
 
 /**
  * Light structural check: the config must be a plain object — either the
@@ -185,7 +186,7 @@ export async function loadMcpTools(
   try {
     parsed = JSON.parse(configJson);
   } catch (err) {
-    return fail(`Invalid mcp_config JSON (${err instanceof Error ? err.message : err}).`);
+    return fail(`Invalid mcp_config JSON (${errorMessage(err)}).`);
   }
 
   if (!McpConfigSchema.safeParse(parsed).success) {
@@ -226,10 +227,12 @@ export async function loadMcpTools(
     if (home) rmSync(home, { recursive: true, force: true });
   };
   try {
+    // Workflows write `mcp_config` in the adapter's 1.x shape, so this overload is the right one.
+    // eslint-disable-next-line typescript/no-deprecated
     client = new MultiServerMCPClient(
       config as ConstructorParameters<typeof MultiServerMCPClient>[0],
     );
-    const tools = await client.getTools();
+    const tools = await client.listTools();
     core.info(
       `Loaded ${tools.length} MCP tool(s)${tools.length ? `: ${tools.map((t) => t.name).join(", ")}` : ""}.`,
     );
@@ -237,6 +240,6 @@ export async function loadMcpTools(
   } catch (err) {
     // A server may have started before another failed; don't leave it running.
     await close();
-    return fail(`Failed to load MCP tools: ${err instanceof Error ? err.message : err}.`);
+    return fail(`Failed to load MCP tools: ${errorMessage(err)}.`);
   }
 }

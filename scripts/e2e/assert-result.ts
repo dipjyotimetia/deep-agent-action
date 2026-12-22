@@ -92,9 +92,11 @@ if (import.meta.main) {
   }
   const { ok, errors } = assertResult(parsed, { expectStatus: process.env.EXPECT_STATUS });
   if (!ok) {
-    console.error("result_json validation failed:\n  - " + errors.join("\n  - "));
+    console.error(`result_json validation failed:\n  - ${errors.join("\n  - ")}`);
     process.exit(1);
   }
   const r = parsed as Record<string, unknown>;
-  console.error(`result_json ok (status=${r.status}, mode=${r.mode}, model=${r.model})`);
+  console.error(
+    `result_json ok (status=${String(r.status)}, mode=${String(r.mode)}, model=${String(r.model)})`,
+  );
 }

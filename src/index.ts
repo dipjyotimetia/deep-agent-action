@@ -37,6 +37,7 @@ import { listenForCancellation } from "./cancellation.js";
 import { authorizeRun } from "./gate.js";
 import { buildFailureRecord, emitOutputs } from "./outputs.js";
 import type { GitHubContext, Mode, RunRecord } from "./types.js";
+import { errorMessage } from "./errors.js";
 
 function runUrl(ctx: GitHubContext): string {
   return `${githubServerUrl()}/${ctx.owner}/${ctx.repo}/actions/runs/${process.env.GITHUB_RUN_ID ?? ""}`;
@@ -87,7 +88,7 @@ async function upsertComment(
 
 async function run(): Promise<void> {
   if (process.env.DEEP_AGENT_SMOKE === "1") {
-    await smokeCheck();
+    smokeCheck();
     return;
   }
   const cancelSignal = listenForCancellation();
@@ -310,7 +311,7 @@ async function run(): Promise<void> {
     } catch (err) {
       if (!config.fallbackModel) throw err;
       core.warning(
-        `Primary model ${activeModelSpec} failed to initialize (${err instanceof Error ? err.message : err}); falling back to ${config.fallbackModel}.`,
+        `Primary model ${activeModelSpec} failed to initialize (${errorMessage(err)}); falling back to ${config.fallbackModel}.`,
       );
       activeModelSpec = config.fallbackModel;
       activeModel = modelFor(activeModelSpec);
@@ -323,7 +324,7 @@ async function run(): Promise<void> {
         fallbackModel = modelFor(config.fallbackModel);
       } catch (err) {
         core.warning(
-          `Fallback model ${config.fallbackModel} failed to initialize (${err instanceof Error ? err.message : err}); continuing without it.`,
+          `Fallback model ${config.fallbackModel} failed to initialize (${errorMessage(err)}); continuing without it.`,
         );
       }
     }
@@ -374,7 +375,7 @@ async function run(): Promise<void> {
     // Close any open log group from prepare/implement/review.
     core.endGroup();
     // P0-11: clean failure with an actionable comment.
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorMessage(err);
     record.status = "failed";
     record.error = message;
     if (triageHandoff) {
@@ -431,9 +432,7 @@ async function cleanUpClosedPr(ctx: GitHubContext): Promise<void> {
         : "No proposed branches to clean up.",
     );
   } catch (err) {
-    core.warning(
-      `Could not clean up proposed branches: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    core.warning(`Could not clean up proposed branches: ${errorMessage(err)}`);
   }
 }
 
@@ -459,8 +458,8 @@ async function refuse(
   await emitOutputs(record);
 }
 
-run().catch(async (err) => {
-  const message = err instanceof Error ? err.message : String(err);
+run().catch(async (err: unknown) => {
+  const message = errorMessage(err);
   await emitOutputs(buildFailureRecord(message, core.getInput("model") || "unknown")).catch(
     () => {},
   );

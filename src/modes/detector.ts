@@ -76,8 +76,8 @@ export function isResumeRequest(instruction: string): boolean {
  * those resolve to "noop".
  */
 export function detectMode(ctx: GitHubContext, opts: DetectModeOptions): Mode {
-  const hasPrompt = Boolean(opts.prompt && opts.prompt.trim());
-  const hasTask = Boolean(opts.task && opts.task.trim());
+  const hasPrompt = Boolean(opts.prompt?.trim());
+  const hasTask = Boolean(opts.task?.trim());
 
   // Explicit prompt/task always runs the agent on dispatch-style events, and
   // also unlocks schedule / workflow_run automation below.

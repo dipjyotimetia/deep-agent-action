@@ -19,7 +19,7 @@ export const REPO_ROOT = join(import.meta.dir, "..", "..");
 
 export interface Check {
   name: string;
-  cmd: string[];
+  cmd: [string, ...string[]];
   env?: Record<string, string>;
 }
 
@@ -27,7 +27,7 @@ export interface Check {
 const HERMETIC_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
 
 /** Paths whose change can break provider loading: the smoke check guards these. */
-const SMOKE_TRIGGERS = ["package.json", "bun.lock", "src/agent/model.ts", "src/smoke.ts"];
+const SMOKE_TRIGGERS = new Set(["package.json", "bun.lock", "src/agent/model.ts", "src/smoke.ts"]);
 
 /** Any change here can affect the code CI checks. Docs-only diffs skip verification. */
 const CODE_GLOBS = [
@@ -74,7 +74,7 @@ export function relatedTests(
     tests.add("test/agentContract.test.ts");
     tests.add("test/properties.test.ts");
   }
-  return [...tests].filter(exists).sort();
+  return [...tests].filter(exists).toSorted();
 }
 
 /**
@@ -101,7 +101,7 @@ export function planChecks(
     const paths = tests.map((t) => `./${t}`);
     checks.push({ name: "test (related)", cmd: ["bun", "test", ...paths], env: HERMETIC_GIT });
   }
-  if (!quick || changed.some((f) => SMOKE_TRIGGERS.includes(f))) {
+  if (!quick || changed.some((f) => SMOKE_TRIGGERS.has(f))) {
     checks.push({ name: "smoke", cmd: ["bun", "run", "smoke"] });
   }
   return checks;
@@ -119,7 +119,7 @@ function git(args: string[], cwd = REPO_ROOT): string {
 export function changedFiles(cwd = REPO_ROOT): string[] {
   const tracked = git(["diff", "--name-only", "HEAD"], cwd).split("\n");
   const untracked = git(["ls-files", "--others", "--exclude-standard"], cwd).split("\n");
-  return [...new Set([...tracked, ...untracked].filter(Boolean))].sort();
+  return [...new Set([...tracked, ...untracked].filter(Boolean))].toSorted();
 }
 
 /**
@@ -134,7 +134,7 @@ export function fingerprint(cwd = REPO_ROOT): string {
   for (const file of git(["ls-files", "--others", "--exclude-standard", "-z"], cwd)
     .split("\0")
     .filter(Boolean)
-    .sort()) {
+    .toSorted()) {
     hash.update(`\0${file}\0`);
     const path = join(cwd, file);
     if (existsSync(path)) hash.update(readFileSync(path));
@@ -154,9 +154,9 @@ export function gitStatePath(name: string, cwd = REPO_ROOT): string {
   return join(cwd, git(["rev-parse", "--git-path", name], cwd).trim());
 }
 
-export function readJson<T>(path: string): T | undefined {
+export function readJson(path: string): unknown {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as T;
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return undefined;
   }
@@ -193,10 +193,10 @@ export function isGitCommit(command: string): boolean {
   for (const segment of command.split(/&&|\|\||[;|\n]/)) {
     const words = segment.trim().split(/\s+/).filter(Boolean);
     let i = 0;
-    while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!)) i++;
+    while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] ?? "")) i++;
     if (words[i] !== "git") continue;
     i++;
-    while (i < words.length && words[i]!.startsWith("-")) {
+    while (i < words.length && words[i]?.startsWith("-")) {
       i += words[i] === "-C" || words[i] === "-c" ? 2 : 1;
     }
     if (words[i] === "commit") return true;
@@ -277,13 +277,15 @@ export function parseChecklist(markdown: string): ChecklistItem[] {
   for (const section of sections) {
     const heading = /^(R\d+)\.\s+(.+)$/m.exec(section);
     if (!heading) continue;
+    const [, id = "", title = ""] = heading;
     const triggerLine = /^\s*-\s*\*\*Trigger:\*\*(.+)$/m.exec(section)?.[1] ?? "";
-    const triggers = [...triggerLine.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+    const triggers = [...triggerLine.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1] ?? []);
     const body = section
       .slice(section.indexOf("\n") + 1)
-      .split(/^## /m)[0]!
+      .split(/^## /m, 1)
+      .join("")
       .trim();
-    items.push({ id: heading[1]!, title: heading[2]!.trim(), triggers, body });
+    items.push({ id, title: title.trim(), triggers, body });
   }
   return items;
 }
