@@ -143,9 +143,10 @@ describe("repository CI metadata", () => {
     expect(steps.some((step) => step.run === "bun audit")).toBe(true);
   });
 
-  test("runs biome lint in CI", () => {
+  test("runs the type-aware linter in CI", () => {
     expect(steps.some((step) => step.run === "bun run lint")).toBe(true);
-    expect(readFileSync("package.json", "utf8")).toContain('"lint": "biome lint');
+    expect(readFileSync("package.json", "utf8")).toContain('"lint": "bun lint');
+    expect(workflow(".oxlintrc.json")).toMatchObject({ options: { typeAware: true } });
   });
 
   test("every workflow tests on the Bun version the action ships", () => {

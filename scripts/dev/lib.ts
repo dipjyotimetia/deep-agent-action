@@ -37,7 +37,7 @@ const CODE_GLOBS = [
   "package.json",
   "bun.lock",
   "tsconfig.json",
-  "biome.json",
+  ".oxlintrc.json",
   ".prettierrc.json",
   "action.yml",
 ];
@@ -95,7 +95,7 @@ export function planChecks(
   ];
   const tests = quick ? relatedTests(changed, exists) : undefined;
   if (tests === undefined) {
-    checks.push({ name: "test", cmd: ["bun", "test"], env: HERMETIC_GIT });
+    checks.push({ name: "test", cmd: ["bun", "test", "--parallel"], env: HERMETIC_GIT });
   } else if (tests.length) {
     // `./` makes bun treat each as a path, not a name filter.
     const paths = tests.map((t) => `./${t}`);

@@ -41,7 +41,7 @@ jobs:
         run: bun run format:check
 
       - name: Test
-        run: bun test
+        run: bun test --parallel
         env:
           # Keep gitTrust / ops tests hermetic even if the runner has user git config.
           GIT_CONFIG_GLOBAL: /dev/null

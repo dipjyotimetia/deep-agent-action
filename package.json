@@ -6,17 +6,17 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint . --diagnostic-level=error",
-    "test": "bun test",
+    "typecheck": "bun check",
+    "lint": "bun lint src test scripts evals",
+    "test": "bun test --parallel",
     "smoke": "DEEP_AGENT_SMOKE=1 bun run src/index.ts",
     "verify": "bun run scripts/dev/verify.ts",
     "checklist": "bun run scripts/dev/checklist.ts",
     "eval": "bun run evals/run.ts",
     "eval:promptfoo": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 npx --yes promptfoo@0.127.0 eval -c evals/promptfoo/promptfooconfig.yaml --no-cache",
     "eval:promptfoo:replay": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 npx --yes promptfoo@0.127.0 eval -c evals/promptfoo/promptfooconfig.replay.yaml --no-cache",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\""
+    "format": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\"",
+    "format:check": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" \"evals/**/*.ts\""
   },
   "dependencies": {
     "@actions/core": "^3.0.1",
@@ -36,13 +36,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
     "@octokit/webhooks-types": "^7.6.1",
     "@types/bun": "^1.5.0",
     "@types/node": "^26.6.11",
-    "fast-check": "^4.11.0",
-    "prettier": "^3.10.2",
-    "typescript": "^7.0.2"
+    "fast-check": "^4.11.0"
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.2",

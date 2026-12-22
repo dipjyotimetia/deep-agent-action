@@ -22,10 +22,10 @@ bun install
 Run these before opening a PR — CI runs the same checks ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
 ```bash
-bun run typecheck     # tsc --noEmit
-bun run lint          # biome lint
+bun run typecheck     # bun check
+bun run lint          # bun lint, type-aware (.oxlintrc.json)
 bun test              # unit tests (test/*.test.ts)
-bun run format:check  # prettier --check
+bun run format:check  # bun fmt --check
 bun run smoke         # loads every provider package to catch bundling/import errors
 ```
 
@@ -150,9 +150,9 @@ Tests use Bun's runner and live in `test/`, one file per module. Prefer pure, un
 
 ## Pull requests
 
-- Keep changes focused; match the existing code style (Prettier-enforced).
+- Keep changes focused; match the existing code style (enforced by `bun fmt`).
 - Update docs and `action.yml` alongside behavior changes.
-- Ensure `bun run verify` passes (`typecheck`, `lint` (Biome), `test`, `format:check`, and `smoke`), and confirm the `REVIEW.md` items it lists.
+- Ensure `bun run verify` passes (`typecheck`, `lint`, `test`, `format:check`, and `smoke`), and confirm the `REVIEW.md` items it lists.
 - Keep changes to the verification layer (`REVIEW.md`, `scripts/dev/`, `.claude/`, `test/properties.test.ts`, CI) in their own PR.
 - Describe what changed and how you tested it (the PR template prompts for this).
 

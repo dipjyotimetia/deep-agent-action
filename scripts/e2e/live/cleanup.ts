@@ -33,4 +33,4 @@ async function main(): Promise<void> {
   await closeIfPresent(prArg, issueArg);
 }
 
-main();
+await main();
