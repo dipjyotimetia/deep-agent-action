@@ -38,7 +38,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@octokit/webhooks-types": "^7.6.1",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.11",
     "fast-check": "^4.11.0",
     "prettier": "^3.10.2",

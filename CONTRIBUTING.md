@@ -4,7 +4,7 @@ Thanks for your interest in improving Deep Agent Action! This guide covers the d
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) **1.4.5** (the version [`action.yml`](action.yml) pins; CI and E2E use the same one). Install with `curl -fsSL https://bun.sh/install | bash`.
+- [Bun](https://bun.sh) **1.5.0** (the version [`action.yml`](action.yml) pins; CI and E2E use the same one). Install with `curl -fsSL https://bun.sh/install | bash`.
 - A GitHub account. For end-to-end testing, a sandbox repo where you can run the action.
 
 There is **no build/bundle step** — the action runs `src/index.ts` directly via `bun run`. You won't find or commit a `dist/` bundle.
