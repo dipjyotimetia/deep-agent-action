@@ -43,7 +43,7 @@ In Actions, the manual **Evals** workflow (`.github/workflows/evals.yml`) runs t
 PROVIDER_API_KEY=… ANTHROPIC_API_KEY=… bun run eval:promptfoo
 bun run eval:promptfoo -- --repeat 3 --filter-pattern "^review/"
 bun run eval:promptfoo:replay                # offline dry run of the wiring, no key
-npx promptfoo@0.127.0 view                   # browse results
+npx promptfoo@0.128.0 view                   # browse results
 ```
 
 The scripts run a pinned promptfoo through `npx`, so it is not a project dependency. They set `PROMPTFOO_DISABLE_TELEMETRY=1`; when you call `npx promptfoo` yourself, set it too if you do not want usage telemetry sent.
