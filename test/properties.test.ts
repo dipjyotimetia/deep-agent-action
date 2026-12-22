@@ -6,7 +6,7 @@
  * once fixed.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { evaluateCommand } from "../src/agent/shellGuard.js";
 import {
   DEFAULT_ALLOWED_COMMANDS,
@@ -51,8 +51,8 @@ const turnArb: fc.Arbitrary<MemoryTurn> = fc.record(
 );
 
 describe("memory block", () => {
-  test("render → parse round-trips any turn list, wherever the block sits", () => {
-    fc.assert(
+  test("render → parse round-trips any turn list, wherever the block sits", async () => {
+    await fc.assert(
       fc.property(
         fc.array(turnArb, { maxLength: 6 }),
         fc.string(),
@@ -69,8 +69,8 @@ describe("memory block", () => {
     );
   });
 
-  test("extractMemoryBlock never alters the block and leaves none behind", () => {
-    fc.assert(
+  test("extractMemoryBlock never alters the block and leaves none behind", async () => {
+    await fc.assert(
       fc.property(fc.array(turnArb, { maxLength: 3 }), fc.string(), (turns, text) => {
         const block = renderMemoryBlock(turns);
         const { rest, block: extracted } = extractMemoryBlock(`${text}\n${block}`);
@@ -81,8 +81,8 @@ describe("memory block", () => {
     );
   });
 
-  test("appendTurn bounds growth and keeps only the newest plan", () => {
-    fc.assert(
+  test("appendTurn bounds growth and keeps only the newest plan", async () => {
+    await fc.assert(
       fc.property(
         fc.array(turnArb, { maxLength: 10 }),
         turnArb,
@@ -104,8 +104,8 @@ describe("memory block", () => {
 });
 
 describe("comment truncation", () => {
-  test("truncateBody always fits the limit and is the identity when it already fits", () => {
-    fc.assert(
+  test("truncateBody always fits the limit and is the identity when it already fits", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 400 }),
         fc.integer({ min: 0, max: 400 }),
@@ -120,8 +120,8 @@ describe("comment truncation", () => {
     );
   });
 
-  test("truncateTrackingBody fits GitHub's limit and preserves a small memory block", () => {
-    fc.assert(
+  test("truncateTrackingBody fits GitHub's limit and preserves a small memory block", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: GITHUB_COMMENT_MAX_CHARS * 2 }),
         fc.array(turnArb, { maxLength: 6 }),
@@ -138,8 +138,8 @@ describe("comment truncation", () => {
 });
 
 describe("normalizeModel", () => {
-  test("is idempotent and always yields provider:name", () => {
-    fc.assert(
+  test("is idempotent and always yields provider:name", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (raw) => {
         const once = normalizeModel(raw);
         expect(once.full).toBe(`${once.provider}:${once.name}`);
@@ -165,8 +165,8 @@ describe("evaluateCommand (shell guardrail)", () => {
     .tuple(segment, fc.array(fc.tuple(operator, segment), { maxLength: 3 }))
     .map(([first, rest]) => first + rest.map(([op, seg]) => op + seg).join(""));
 
-  test("a denied command anywhere in the line is never allowed", () => {
-    fc.assert(
+  test("a denied command anywhere in the line is never allowed", async () => {
+    await fc.assert(
       fc.property(command, fc.constantFrom(...denied), fc.boolean(), (cmd, bad, quote) => {
         const injected = quote ? `${cmd} && echo "${bad} x"` : `${cmd} ; ${bad}`;
         expect(evaluateCommand(injected, allowed, denied).allowed).toBe(false);
@@ -175,8 +175,8 @@ describe("evaluateCommand (shell guardrail)", () => {
     );
   });
 
-  test("an allowed verdict implies every token is free of denied commands", () => {
-    fc.assert(
+  test("an allowed verdict implies every token is free of denied commands", async () => {
+    await fc.assert(
       fc.property(command, (cmd) => {
         if (!evaluateCommand(cmd, allowed, denied).allowed) return;
         for (const token of cmd.split(/[\s|;&]+/).filter(Boolean)) {
@@ -187,8 +187,8 @@ describe("evaluateCommand (shell guardrail)", () => {
     );
   });
 
-  test("command substitution is always refused", () => {
-    fc.assert(
+  test("command substitution is always refused", async () => {
+    await fc.assert(
       fc.property(
         command,
         fc.constantFrom("$(", "`", "<("),
@@ -208,8 +208,8 @@ describe("protected paths", () => {
   const segment = fc.stringMatching(/^[A-Za-z0-9._-]{1,10}$/).filter((s) => s !== "..");
   const relPath = fc.array(segment, { minLength: 1, maxLength: 4 }).map((s) => s.join("/"));
 
-  test("anything under .github/workflows/ or .deepagents/ is protected", () => {
-    fc.assert(
+  test("anything under .github/workflows/ or .deepagents/ is protected", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(".github/workflows", ".deepagents"), relPath, (dir, rest) => {
         const file = `${dir}/${rest}`;
         expect(findProtectedPaths([file], DEFAULT_PROTECTED_PATHS)).toEqual([file]);
@@ -219,8 +219,8 @@ describe("protected paths", () => {
     );
   });
 
-  test("assertPublishableChanges throws exactly when findProtectedPaths finds something", () => {
-    fc.assert(
+  test("assertPublishableChanges throws exactly when findProtectedPaths finds something", async () => {
+    await fc.assert(
       fc.property(fc.array(relPath, { maxLength: 5 }), (files) => {
         const found = findProtectedPaths(files, DEFAULT_PROTECTED_PATHS);
         const run = () => assertPublishableChanges(files, DEFAULT_PROTECTED_PATHS);
@@ -236,8 +236,8 @@ describe("trigger phrase", () => {
   const phrase = fc.constantFrom("@agent", "@e2e-agent", "/deep-agent", "@bot.name");
   const text = fc.string({ maxLength: 40 });
 
-  test("phrase + instruction is always detected and the instruction recovered", () => {
-    fc.assert(
+  test("phrase + instruction is always detected and the instruction recovered", async () => {
+    await fc.assert(
       fc.property(phrase, text, text, (p, before, instruction) => {
         const body = `${before.replaceAll(p, "")} ${p} ${instruction}`;
         expect(checkContainsTrigger(body, p)).toBe(true);
@@ -247,8 +247,8 @@ describe("trigger phrase", () => {
     );
   });
 
-  test("the phrase as a prefix of a longer word never triggers", () => {
-    fc.assert(
+  test("the phrase as a prefix of a longer word never triggers", async () => {
+    await fc.assert(
       fc.property(phrase, fc.stringMatching(/^[a-z0-9_]{1,6}$/), (p, suffix) => {
         expect(checkContainsTrigger(`please ${p}${suffix} do it`, p)).toBe(false);
       }),
