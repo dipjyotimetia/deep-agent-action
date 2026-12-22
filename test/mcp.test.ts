@@ -69,11 +69,11 @@ describe("sandboxMcpConfig", () => {
   });
 
   test("drops non-string environment values instead of forwarding them", () => {
-    const result = sandboxMcpConfig(
+    const sandboxed = sandboxMcpConfig(
       { fetch: { command: "uvx", env: { TOKEN: "secret", PORT: 8080, EMPTY: null } } },
       sandbox,
     );
-    const server = result.config.fetch as { env: Record<string, unknown> };
+    const server = sandboxed.config.fetch as { env: Record<string, unknown> };
     expect(server.env).toEqual({ TOKEN: "secret" });
   });
 

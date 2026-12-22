@@ -55,7 +55,7 @@ export function installRetryHook(
   octokit: Octokit,
   opts: { sleep?: (ms: number) => Promise<void> } = {},
 ): void {
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = opts.sleep ?? Bun.sleep;
   octokit.hook.wrap("request", async (request, options) => {
     for (let attempt = 1; ; attempt++) {
       try {

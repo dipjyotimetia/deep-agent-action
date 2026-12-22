@@ -79,12 +79,10 @@ function baseBranchHint(base: string): string {
  * resolved. The hunk is pull request content, so it is framed as data.
  */
 export function renderReviewCommentLocation(loc: ReviewCommentLocation): string {
-  const lines =
-    loc.line == null
-      ? ""
-      : loc.startLine
-        ? ` lines ${loc.startLine}-${loc.line}`
-        : ` line ${loc.line}`;
+  let lines = "";
+  if (loc.line != null) {
+    lines = loc.startLine ? ` lines ${loc.startLine}-${loc.line}` : ` line ${loc.line}`;
+  }
   return [
     "## Location of the request",
     `The request below was left as an inline review comment on \`${loc.path}\`${lines} (new version of the file).`,

@@ -90,7 +90,8 @@ if (minPassRate !== undefined && !(minPassRate >= 0 && minPassRate <= 1)) {
 }
 
 try {
-  modelFor(choice, cases[0]!);
+  const [firstCase] = cases;
+  if (firstCase) modelFor(choice, firstCase);
 } catch (err) {
   console.error(
     `Cannot create ${label}: ${err instanceof Error ? err.message : String(err)}\n` +
@@ -115,7 +116,7 @@ for (const c of cases) {
     const mark = report.passed ? "PASS" : "FAIL";
     const secs = (report.durationMs / 1000).toFixed(1);
     console.log(`${mark} ${c.id} (trial ${trial}, ${secs}s, ${report.toolCalls} tool calls)`);
-    for (const g of report.graders.filter((g) => !g.pass)) {
+    for (const g of report.graders.filter((grade) => !grade.pass)) {
       console.log(`     ✗ ${g.name}${g.detail ? `: ${g.detail}` : ""}`);
     }
     if (report.error) console.log(`     ! ${report.error}`);

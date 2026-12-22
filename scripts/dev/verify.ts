@@ -36,7 +36,7 @@ const before = fingerprint();
 const failures: string[] = [];
 for (const check of checks) {
   const started = performance.now();
-  const result = spawnSync(check.cmd[0]!, check.cmd.slice(1), {
+  const result = spawnSync(check.cmd[0], check.cmd.slice(1), {
     cwd: REPO_ROOT,
     env: { ...process.env, ...check.env },
     encoding: "utf8",

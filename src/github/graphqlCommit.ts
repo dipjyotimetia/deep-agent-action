@@ -18,6 +18,7 @@ import {
   type LandResult,
 } from "./ops.js";
 import type { GitHubContext } from "../types.js";
+import { errorMessage } from "../errors.js";
 
 export interface FileAddition {
   path: string;
@@ -184,7 +185,7 @@ export async function createCommitOnBranchMutation(
       },
     })
     .catch((err: unknown) => {
-      throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
+      throw new Error(explainGitHubError(errorMessage(err)));
     });
   return result.createCommitOnBranch.commit;
 }
@@ -326,7 +327,7 @@ export async function landChangesVerified(params: {
       draft: params.requireApproval,
     })
     .catch((err: unknown) => {
-      throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
+      throw new Error(explainGitHubError(errorMessage(err)));
     });
 
   return {

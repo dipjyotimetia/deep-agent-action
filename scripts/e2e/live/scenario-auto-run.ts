@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   console.log("PASS: label auto-run");
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

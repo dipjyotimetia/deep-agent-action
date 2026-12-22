@@ -8,7 +8,7 @@ import {
   parsePositiveInteger,
   parseShellSandbox,
 } from "../src/config.js";
-import { DEFAULT_TRIAGE_LABELS } from "../src/modes/triage.js";
+import { DEFAULT_TRIAGE_LABELS } from "../src/modes/triageLabels.js";
 
 describe("normalizeModel", () => {
   test("prefixes a bare claude model with anthropic", () => {

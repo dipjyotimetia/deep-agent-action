@@ -279,7 +279,7 @@ describe("commentable lines", () => {
   ].join("\n");
 
   test("covers added and context lines of every hunk, never removed ones", () => {
-    expect([...commentableLines(patch)].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 21, 22]);
+    expect([...commentableLines(patch)].toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4, 21, 22]);
     expect(commentableLines(undefined).size).toBe(0);
   });
 

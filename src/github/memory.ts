@@ -28,37 +28,39 @@ const MAX_OPEN_TODOS = 10;
 // appear in user instruction text. Base64 contains none of those.
 const BLOCK_RE = /<!-- deep-agent:memory:([A-Za-z0-9+/=]+) -->/;
 
+/** The two required fields. The optional ones are checked one by one as they are copied. */
+function isMemoryTurn(value: unknown): value is MemoryTurn {
+  if (typeof value !== "object" || value === null) return false;
+  const turn = value as Record<string, unknown>;
+  return typeof turn.instruction === "string" && typeof turn.summary === "string";
+}
+
 /** Extract and decode the memory block from a comment body. Defensive: `[]` on any problem. */
 export function parseMemory(body: string | undefined): MemoryTurn[] {
   if (!body) return [];
-  const match = body.match(BLOCK_RE);
-  if (!match) return [];
+  const encoded = BLOCK_RE.exec(body)?.[1];
+  if (!encoded) return [];
   try {
-    const json = Buffer.from(match[1]!, "base64").toString("utf8");
-    const arr = JSON.parse(json);
+    const json = Buffer.from(encoded, "base64").toString("utf8");
+    const arr: unknown = JSON.parse(json);
     if (!Array.isArray(arr)) return [];
-    return arr
-      .filter(
-        (t): t is MemoryTurn =>
-          t && typeof t.instruction === "string" && typeof t.summary === "string",
-      )
-      .map((t) => ({
-        instruction: t.instruction,
-        summary: t.summary,
-        prUrl: typeof t.prUrl === "string" ? t.prUrl : undefined,
-        reviewedSha:
-          typeof t.reviewedSha === "string" && /^[0-9a-f]{7,64}$/i.test(t.reviewedSha)
-            ? t.reviewedSha
-            : undefined,
-        openTodos: Array.isArray(t.openTodos)
-          ? t.openTodos.filter(
-              (o: unknown): o is Todo =>
-                !!o &&
-                typeof (o as { content?: unknown }).content === "string" &&
-                isTodoStatus((o as { status?: unknown }).status),
-            )
+    return arr.filter(isMemoryTurn).map((t) => ({
+      instruction: t.instruction,
+      summary: t.summary,
+      prUrl: typeof t.prUrl === "string" ? t.prUrl : undefined,
+      reviewedSha:
+        typeof t.reviewedSha === "string" && /^[0-9a-f]{7,64}$/i.test(t.reviewedSha)
+          ? t.reviewedSha
           : undefined,
-      }));
+      openTodos: Array.isArray(t.openTodos)
+        ? t.openTodos.filter(
+            (o: unknown): o is Todo =>
+              !!o &&
+              typeof (o as { content?: unknown }).content === "string" &&
+              isTodoStatus((o as { status?: unknown }).status),
+          )
+        : undefined,
+    }));
   } catch {
     return [];
   }

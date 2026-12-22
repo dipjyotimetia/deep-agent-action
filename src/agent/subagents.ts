@@ -3,6 +3,7 @@ import type { DynamicStructuredTool } from "@langchain/core/tools";
 import type { FilesystemPermission, SubAgent } from "deepagents";
 import { z } from "zod";
 import { parseFilesystemPermissionsValue, PERMISSION_FLOOR } from "./policy.js";
+import { errorMessage } from "../errors.js";
 
 const RESERVED_SUBAGENT_NAMES = new Set(["general-purpose"]);
 const SUBAGENT_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -139,7 +140,9 @@ export function parseSubagents(
   try {
     return parseConfig(JSON.parse(raw), name);
   } catch (err) {
-    throw new Error(`${name} is invalid: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`${name} is invalid: ${errorMessage(err)}`, {
+      cause: err,
+    });
   }
 }
 
@@ -194,6 +197,7 @@ export function resolveSubagents(
       }
       model = modelFor(config.model);
     }
+    const skills = config.skills ?? inheritedSkills;
     const permissions = subagentPermissions(parentPermissions, config.filesystemPermissions);
     return {
       name: config.name,
@@ -201,11 +205,7 @@ export function resolveSubagents(
       systemPrompt: config.systemPrompt,
       ...(tools.length ? { tools } : {}),
       ...(model ? { model } : {}),
-      ...(config.skills
-        ? { skills: config.skills }
-        : inheritedSkills
-          ? { skills: inheritedSkills }
-          : {}),
+      ...(skills ? { skills } : {}),
       ...(permissions ? { permissions } : {}),
       ...(config.responseMode === "findings" ? { responseFormat: findingsResponseFormat } : {}),
     };

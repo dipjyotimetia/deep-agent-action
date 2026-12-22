@@ -6,6 +6,7 @@ import {
   type HarnessProfile,
 } from "deepagents";
 import { z } from "zod";
+import { errorMessage } from "../errors.js";
 
 /** Repository-local deepagents memory and skill locations. */
 export const DEEPAGENTS_MEMORY_PATH = "/.deepagents/AGENTS.md";
@@ -30,14 +31,12 @@ const permissionSchema = z
     }
   });
 
-function parseJson(raw: string | undefined, name: string): unknown | undefined {
+function parseJson(raw: string | undefined, name: string): unknown {
   if (!raw?.trim()) return undefined;
   try {
     return JSON.parse(raw);
   } catch (err) {
-    throw new Error(
-      `${name} must be valid JSON: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    throw new Error(`${name} must be valid JSON: ${errorMessage(err)}`, { cause: err });
   }
 }
 
@@ -62,7 +61,9 @@ export function parseHarnessProfileValue(value: unknown, name = "harness_profile
     }
     return profile;
   } catch (err) {
-    throw new Error(`${name} is invalid: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`${name} is invalid: ${errorMessage(err)}`, {
+      cause: err,
+    });
   }
 }
 

@@ -30,7 +30,7 @@ import {
  * someone looked at the change, so a run that returned none fails visibly rather
  * than posting an empty review that reads as approval.
  */
-export function reviewFromResult(result: StreamResult<unknown>): ReviewResult {
+export function reviewFromResult(result: StreamResult): ReviewResult {
   if (result.structuredResponse === undefined) {
     const why = result.stopped
       ? `it stopped early (${result.stopDetail ?? result.stopped})`

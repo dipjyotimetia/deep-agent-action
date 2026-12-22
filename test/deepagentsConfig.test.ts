@@ -211,9 +211,7 @@ describe("deepagents policy defaults", () => {
     });
 
     await agent.invoke({ messages: [{ role: "user", content: "hello" }] });
-    const systemMessage = model.calls[0]?.messages.find(
-      (message) => message.getType() === "system",
-    );
+    const systemMessage = model.calls[0]?.messages.find((message) => message.type === "system");
     const systemContent = JSON.stringify(systemMessage?.content);
     expect(systemContent).toContain("MEMORY_SENTINEL");
     expect(systemContent).toContain("release");

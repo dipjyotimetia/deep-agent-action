@@ -1,10 +1,10 @@
-import { isAIMessage, isBaseMessage } from "@langchain/core/messages";
-import type { BaseMessage, MessageContent } from "@langchain/core/messages";
+import { AIMessage, BaseMessage, type MessageContent } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import type { Todo } from "langchain";
 import type { StopReason, TokenUsage } from "../types.js";
 import { BudgetMeter } from "./budget.js";
 import type { BudgetLimits } from "./cost.js";
+import { errorMessage } from "../errors.js";
 
 /** Statuses the harness's `write_todos` tool accepts (langchain's `Todo["status"]`). */
 export const TODO_STATUSES = [
@@ -101,7 +101,7 @@ function contentToString(content: MessageContent): string {
 function extractState(item: unknown): { namespace: unknown[]; state: unknown } {
   if (Array.isArray(item)) {
     const namespace = Array.isArray(item[0]) ? (item[0] as unknown[]) : [];
-    return { namespace, state: item[item.length - 1] };
+    return { namespace, state: item.at(-1) };
   }
   return { namespace: [], state: item };
 }
@@ -111,7 +111,7 @@ function mapTodos(raw: unknown): Todo[] {
   return raw.map((t: unknown) => {
     const r = (t ?? {}) as { content?: unknown; status?: unknown };
     return {
-      content: String(r.content ?? ""),
+      content: typeof r.content === "string" ? r.content : "",
       status: isTodoStatus(r.status) ? r.status : "pending",
     };
   });
@@ -120,7 +120,7 @@ function mapTodos(raw: unknown): Todo[] {
 function messageActivities(messages: BaseMessage[], namespace: string[]): StreamActivity[] {
   const activities: StreamActivity[] = [];
   for (const message of messages) {
-    if (isAIMessage(message)) {
+    if (AIMessage.isInstance(message)) {
       for (const call of message.tool_calls ?? []) {
         if (typeof call.name === "string" && call.name) {
           activities.push({
@@ -131,7 +131,7 @@ function messageActivities(messages: BaseMessage[], namespace: string[]): Stream
           });
         }
       }
-    } else if (message.getType() === "tool") {
+    } else if (message.type === "tool") {
       const name = typeof message.name === "string" ? message.name : "";
       if (name) {
         const toolCallId =
@@ -156,7 +156,7 @@ function stableValue(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableValue).join(",")}]`;
   const record = value as Record<string, unknown>;
   return `{${Object.keys(record)
-    .sort()
+    .toSorted()
     .map((key) => `${JSON.stringify(key)}:${stableValue(record[key])}`)
     .join(",")}}`;
 }
@@ -164,10 +164,10 @@ function stableValue(value: unknown): string {
 function toolCallFingerprints(
   messages: BaseMessage[],
   namespace: string[],
-): Array<{ callKey: string; key: string; name: string }> {
-  const fingerprints: Array<{ callKey: string; key: string; name: string }> = [];
+): { callKey: string; key: string; name: string }[] {
+  const fingerprints: { callKey: string; key: string; name: string }[] = [];
   for (const message of messages) {
-    if (!isAIMessage(message)) continue;
+    if (!AIMessage.isInstance(message)) continue;
     for (const call of message.tool_calls ?? []) {
       if (typeof call.name !== "string" || !call.name) continue;
       const callKey = `${namespace.join("/")}:${typeof call.id === "string" ? call.id : call.name}`;
@@ -188,8 +188,19 @@ function toolCallFingerprints(
 const MUTATING_TOOLS = new Set(["write_file", "edit_file", "delete"]);
 
 function isRecursionLimitError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = errorMessage(err);
   return /recursion limit.*(?:reached|stop condition)/i.test(message);
+}
+
+/** Why the run stopped early, when it was not the budget. A cancellation outranks the rest. */
+function stopReason(run: {
+  cancelled: boolean;
+  timedOut: boolean;
+  stalled: boolean;
+}): StopReason | undefined {
+  if (run.cancelled) return "cancelled";
+  if (run.timedOut) return "timeout";
+  return run.stalled ? "stalled" : undefined;
 }
 
 /**
@@ -203,7 +214,7 @@ export async function runAgentStream<Input>(
   agent: StreamableAgent<Input>,
   input: Input,
   options: RunAgentStreamOptions,
-): Promise<StreamResult<unknown>> {
+): Promise<StreamResult> {
   let todos: Todo[] = [];
   let todosKey = "";
   let finalMessages: BaseMessage[] = [];
@@ -256,7 +267,9 @@ export async function runAgentStream<Input>(
       const { namespace, state } = extractState(item);
       if (!state || typeof state !== "object") continue;
       const s = state as { todos?: unknown; messages?: unknown; structuredResponse?: unknown };
-      const stateMessages = Array.isArray(s.messages) ? s.messages.filter(isBaseMessage) : [];
+      const stateMessages = Array.isArray(s.messages)
+        ? s.messages.filter((m) => BaseMessage.isInstance(m))
+        : [];
       if (namespace.length === 0 && Array.isArray(s.todos)) {
         const nextTodos = mapTodos(s.todos);
         const nextTodosKey = JSON.stringify(nextTodos);
@@ -297,7 +310,8 @@ export async function runAgentStream<Input>(
         todos = mapTodos(s.todos);
         todosKey = JSON.stringify(todos); // re-keyed only when the plan changes
       }
-      if (Array.isArray(s.messages)) finalMessages = s.messages.filter(isBaseMessage);
+      if (Array.isArray(s.messages))
+        finalMessages = s.messages.filter((m) => BaseMessage.isInstance(m));
       if (s.structuredResponse !== undefined) structuredResponse = s.structuredResponse;
 
       if (options.onProgress) {
@@ -349,9 +363,7 @@ export async function runAgentStream<Input>(
     todos,
     summary: lastAiText(finalMessages),
     tokens,
-    stopped:
-      meter.stopped ??
-      (cancelled ? "cancelled" : timedOut ? "timeout" : stalled ? "stalled" : undefined),
+    stopped: meter.stopped ?? stopReason({ cancelled, timedOut, stalled }),
     ...(stopDetail ? { stopDetail } : {}),
     activities,
     ...(costUsd !== undefined ? { costUsd } : {}),
@@ -366,7 +378,7 @@ function sumTokens(messages: BaseMessage[]): TokenUsage {
   let cacheRead = 0;
   let cacheWrite = 0;
   for (const msg of messages) {
-    if (isAIMessage(msg) && msg.usage_metadata) {
+    if (AIMessage.isInstance(msg) && msg.usage_metadata) {
       input += msg.usage_metadata.input_tokens ?? 0;
       output += msg.usage_metadata.output_tokens ?? 0;
       cacheRead += msg.usage_metadata.input_token_details?.cache_read ?? 0;
@@ -380,7 +392,7 @@ function sumTokens(messages: BaseMessage[]): TokenUsage {
 function lastAiText(messages: BaseMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
-    if (msg && isAIMessage(msg)) {
+    if (msg && AIMessage.isInstance(msg)) {
       const text = contentToString(msg.content).trim();
       if (text) return text;
     }

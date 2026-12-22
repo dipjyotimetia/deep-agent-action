@@ -30,7 +30,7 @@ function committedSince(base: string): string[] {
 }
 
 const base = process.argv[2] ?? "origin/main";
-const files = [...new Set([...committedSince(base), ...changedFiles()])].sort();
+const files = [...new Set([...committedSince(base), ...changedFiles()])].toSorted();
 const items = matchChecklist(
   parseChecklist(readFileSync(join(REPO_ROOT, "REVIEW.md"), "utf8")),
   files,

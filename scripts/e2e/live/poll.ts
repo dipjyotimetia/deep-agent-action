@@ -61,7 +61,7 @@ export async function pollTrackingComment(opts: PollOptions): Promise<PolledComm
     const comments = JSON.parse(out) as RawComment[];
     const tracking = comments
       .filter((c) => typeof c.body === "string" && c.body.includes(MARKER))
-      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())[0];
+      .toSorted((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())[0];
 
     if (tracking) {
       const state = parseTrackingStatus(tracking.body);
@@ -69,7 +69,7 @@ export async function pollTrackingComment(opts: PollOptions): Promise<PolledComm
         return { state, body: tracking.body, updatedAt: tracking.updated_at };
       }
     }
-    await new Promise((r) => setTimeout(r, interval));
+    await Bun.sleep(interval);
   }
   throw new Error(
     `Timed out after ${timeout}ms waiting for a terminal tracking comment on ${opts.owner}/${opts.repo}#${opts.issue}`,
@@ -103,13 +103,17 @@ if (import.meta.main) {
     console.error(`invalid owner/repo: ${ownerRepo}`);
     process.exit(1);
   }
-  pollTrackingComment({ owner, repo, issue: Number(issueArg), sinceUpdatedAt: since })
-    .then((result) => {
-      console.log(JSON.stringify(result));
-      if (result.state !== "success") process.exit(1);
-    })
-    .catch((err) => {
-      console.error(err instanceof Error ? err.message : String(err));
-      process.exit(1);
+  try {
+    const result = await pollTrackingComment({
+      owner,
+      repo,
+      issue: Number(issueArg),
+      sinceUpdatedAt: since,
     });
+    console.log(JSON.stringify(result));
+    if (result.state !== "success") process.exit(1);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 }

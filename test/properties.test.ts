@@ -157,7 +157,7 @@ describe("evaluateCommand (shell guardrail)", () => {
   const word = fc.oneof(
     fc.constantFrom(...allowed),
     fc.constantFrom(...denied),
-    fc.stringMatching(/^[A-Za-z0-9._\/-]{1,12}$/),
+    fc.stringMatching(/^[A-Za-z0-9._/-]{1,12}$/),
   );
   const segment = fc.array(word, { minLength: 1, maxLength: 4 }).map((w) => w.join(" "));
   const operator = fc.constantFrom(" && ", " || ", " ; ", " | ");

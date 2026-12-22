@@ -14,6 +14,7 @@ import { githubServerUrl, type Octokit } from "./client.js";
 import { isUntrustedPrHead } from "./fork.js";
 import { truncateBody } from "./text.js";
 import type { GitHubContext } from "../types.js";
+import { errorMessage } from "../errors.js";
 
 /** Normalize porcelain output into every affected repository-relative path. */
 export function changedPathsFromPorcelain(porcelain: string): string[] {
@@ -45,7 +46,7 @@ function changedPathsFromPorcelainZ(porcelain: string): string[] {
   const records = porcelain.split("\0");
   const paths: string[] = [];
   for (let i = 0; i < records.length; i++) {
-    const record = records[i]!;
+    const record = records[i];
     if (!record) continue;
     const status = record.slice(0, 2);
     const path = record.slice(3);
@@ -195,7 +196,7 @@ function runGitPush(args: string[], cwd: string): void {
   try {
     runGit(args, cwd);
   } catch (err) {
-    throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
+    throw new Error(explainGitHubError(errorMessage(err)), { cause: err });
   }
 }
 
@@ -482,7 +483,7 @@ function pushUrl(token: string, owner: string, repo: string): string {
 
 /** The commit/PR title derived from the instruction's first line. */
 export function commitTitle(instruction: string): string {
-  return `Deep Agent: ${instruction.split("\n")[0]!.slice(0, 72)}`;
+  return `Deep Agent: ${(instruction.split("\n", 1)[0] ?? "").slice(0, 72)}`;
 }
 
 /** Branch name for a PR-mode "proposed" landing (approval-gated, doesn't touch the PR branch). */
@@ -814,7 +815,7 @@ export async function landChanges(params: {
       draft: params.requireApproval,
     })
     .catch((err: unknown) => {
-      throw new Error(explainGitHubError(err instanceof Error ? err.message : String(err)));
+      throw new Error(explainGitHubError(errorMessage(err)), { cause: err });
     });
 
   return {

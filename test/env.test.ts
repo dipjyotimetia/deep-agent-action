@@ -41,7 +41,7 @@ describe("buildShellEnv (secret isolation)", () => {
   });
 
   test("provides a fallback PATH when missing", () => {
-    const env = buildShellEnv({} as NodeJS.ProcessEnv);
+    const env = buildShellEnv({});
     expect(env.PATH).toContain("/usr/bin");
   });
 });

@@ -41,12 +41,16 @@ const mode = parseGateMode(process.env.DEEP_AGENT_VERIFY_GATE);
 if (mode === "off" || !isGitCommit(command)) process.exit(0);
 
 const blocksPath = gitStatePath("deep-agent-gate-blocks.json");
-const saved = readJson<{ sessionId?: string; blocks: number }>(blocksPath);
+const saved = readJson(blocksPath) as { sessionId?: string; blocks: number } | undefined;
 const priorBlocks = saved && saved.sessionId === payload.session_id ? saved.blocks : 0;
 
 const decision = decideCommit({
   mode,
-  verified: isFresh(readJson<Stamp>(gitStatePath("deep-agent-verify.json")), fingerprint(), "full"),
+  verified: isFresh(
+    readJson(gitStatePath("deep-agent-verify.json")) as Stamp | undefined,
+    fingerprint(),
+    "full",
+  ),
   declaredUnverified: declaresUnverified(command),
   priorBlocks,
 });

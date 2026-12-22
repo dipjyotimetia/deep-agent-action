@@ -3,7 +3,7 @@ import type { Config, ConfigBase, ShellNetwork, ShellSandboxConfig } from "./typ
 import { parseFilesystemPermissions, parseHarnessProfile } from "./agent/policy.js";
 import { parseSubagents } from "./agent/subagents.js";
 import { DEFAULT_PROTECTED_PATHS, parseProtectedPaths } from "./github/protectedPaths.js";
-import { DEFAULT_TRIAGE_LABELS, type TriageLabels } from "./modes/triage.js";
+import { DEFAULT_TRIAGE_LABELS, type TriageLabels } from "./modes/triageLabels.js";
 import { parseTask } from "./modes/tasks.js";
 
 /** Default shell commands the agent is allowed to run. */
@@ -58,7 +58,7 @@ export const DEFAULT_DENIED_COMMANDS = [
  * `openai:gpt-5` -> `{ provider: "openai", name: "gpt-5", full: "openai:gpt-5" }`
  */
 /** Bare-model-name prefix → provider inference (when no explicit `provider:` prefix). */
-const PROVIDER_BY_PREFIX: ReadonlyArray<[RegExp, string]> = [
+const PROVIDER_BY_PREFIX: readonly [RegExp, string][] = [
   [/^claude/i, "anthropic"],
   [/^(gpt|o\d)/i, "openai"],
   [/^gemini/i, "google"],

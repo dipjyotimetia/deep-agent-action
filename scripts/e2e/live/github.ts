@@ -182,9 +182,7 @@ export async function prFilePaths(prNumberOrUrl: string | number): Promise<strin
 export async function prReviewCount(prNumberOrUrl: string | number): Promise<number> {
   const { owner, repo } = currentRepo();
   const number =
-    typeof prNumberOrUrl === "number"
-      ? prNumberOrUrl
-      : Number(String(prNumberOrUrl).split("/").pop());
+    typeof prNumberOrUrl === "number" ? prNumberOrUrl : Number(prNumberOrUrl.split("/").pop());
   const out = await runCmd([
     "gh",
     "api",

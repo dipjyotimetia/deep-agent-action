@@ -27,6 +27,7 @@ import {
   systemPromptFor,
   type FlowParams,
 } from "./shared.js";
+import { errorMessage } from "../errors.js";
 
 /** Agent (implement) flow: edit files, then branch/PR or push (with optional approval gate). */
 export async function runImplement(p: FlowParams): Promise<void> {
@@ -55,7 +56,7 @@ export async function runImplement(p: FlowParams): Promise<void> {
     } catch (err) {
       // e.g. a tag push: there is no branch to propose against.
       core.warning(
-        `Could not check out the failing branch ${ctx.prHeadRef}; working on the current checkout (${err instanceof Error ? err.message : String(err)}).`,
+        `Could not check out the failing branch ${ctx.prHeadRef}; working on the current checkout (${errorMessage(err)}).`,
       );
     }
   }

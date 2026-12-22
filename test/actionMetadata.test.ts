@@ -143,9 +143,12 @@ describe("repository CI metadata", () => {
     expect(steps.some((step) => step.run === "bun audit")).toBe(true);
   });
 
-  test("runs biome lint in CI", () => {
+  test("runs the type-aware linter in CI", () => {
     expect(steps.some((step) => step.run === "bun run lint")).toBe(true);
-    expect(readFileSync("package.json", "utf8")).toContain('"lint": "biome lint');
+    expect(readFileSync("package.json", "utf8")).toContain('"lint": "bun lint');
+    expect(Bun.JSONC.parse(readFileSync(".oxlintrc.json", "utf8"))).toMatchObject({
+      options: { typeAware: true },
+    });
   });
 
   test("every workflow tests on the Bun version the action ships", () => {
@@ -210,9 +213,9 @@ describe("dispatch E2E metadata", () => {
   test("exercises protected-path refusal against the shipped action", () => {
     const jobs = e2e.jobs as Record<string, { steps?: Step[] }>;
     const protectedPath = jobs["protected-path"];
-    const steps = protectedPath?.steps ?? [];
-    const run = steps.find((step) => step.name === "Attempt protected guidance change");
-    const assertion = steps.find((step) => step.name === "Assert protected-path refusal");
+    const jobStepList = protectedPath?.steps ?? [];
+    const run = jobStepList.find((step) => step.name === "Attempt protected guidance change");
+    const assertion = jobStepList.find((step) => step.name === "Assert protected-path refusal");
 
     expect(run?.["continue-on-error"]).toBe(true);
     expect(run?.with?.prompt).toContain(".deepagents/E2E_PROTECTED.md");

@@ -1,5 +1,6 @@
 import * as core from "@actions/core";
 import type { Octokit } from "../client.js";
+import { errorMessage } from "../../errors.js";
 
 /**
  * Decide if a permission level is sufficient. `maintain` implies write access,
@@ -42,9 +43,7 @@ export async function checkActorPermission(
   } catch (err) {
     // Fail closed, but leave a diagnostic so a transient API failure is
     // distinguishable from a genuine permission refusal in the run log.
-    core.warning(
-      `Permission lookup for @${params.username} failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    core.warning(`Permission lookup for @${params.username} failed: ${errorMessage(err)}`);
     return {
       ok: false,
       reason: `Could not verify repository permissions for @${params.username}.`,
