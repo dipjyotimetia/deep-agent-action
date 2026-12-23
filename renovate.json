@@ -1,0 +1,65 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>dipjyotimetia/repo-index"
+  ],
+  "enabledManagers": [
+    "bun",
+    "github-actions"
+  ],
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "addLabels": [
+        "github-actions"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "@langchain/**",
+        "langchain"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "langchain"
+    },
+    {
+      "matchManagers": [
+        "bun"
+      ],
+      "matchPackageNames": [
+        "@actions/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "actions toolkit"
+    },
+    {
+      "description": "Overrides are reviewed security pins; change them by hand",
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Update actions only; tool versions, runners and service images in workflows are changed by hand with the code that uses them",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "!action"
+      ],
+      "enabled": false
+    }
+  ]
+}
